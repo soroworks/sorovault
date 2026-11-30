@@ -161,26 +161,16 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	s.indexPage(w, r, http.StatusOK, indexData{})
 }
 
-// stats renders the registry-wide summary: counts per network, the symbols
-// current interfaces share most, and the newest registrations.
-func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.reg.Store().StatsDetail(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.render(w, r, "stats.html", statsData{Stats: summary})
-}
-
 // indexPage renders the index at a given status. It takes the data a failed
 // registration left behind, so the visitor sees why their contract was not
 // added with the ID they typed still in the form.
 func (s *Server) indexPage(w http.ResponseWriter, r *http.Request, status int, data indexData) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	network := strings.TrimSpace(r.URL.Query().Get("network"))
+	tag := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tag")))
 	pageNumber := requestedPage(r)
 
-	page, err := s.list(r, query, network, pageNumber)
+	page, err := s.list(r, query, network, tag, pageNumber)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -193,6 +183,7 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request, status int, d
 
 	data.Query = query
 	data.Network = network
+	data.Tag = tag
 	data.Networks = networks
 	data.Contracts = page.Contracts
 	data.Total = page.Total
@@ -204,8 +195,47 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request, status int, d
 	s.renderStatus(w, r, status, "index.html", data)
 }
 
-// maxRegisterForm caps the registration form's body. It carries a single
-// contract ID, so anything larger is a mistake.
+// statsData is the values the statistics template renders.
+type statsData struct {
+	MetaTitle string
+	MetaURL   string
+
+	Stats             *store.StatsDetail
+	Networks          []string
+	ReadOnly          bool
+	WriteAuthRequired bool
+}
+
+// stats renders the registry statistics page.
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	st, err := s.reg.Store().StatsDetail(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	networks, err := s.reg.Store().ListNetworks(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	meta := "SoroVault registry statistics"
+	var metaURL string
+	if s.publicURL != "" {
+		metaURL = s.publicURL + "/stats"
+		meta = "SoroVault registry statistics"
+	}
+
+	s.render(w, r, "stats.html", statsData{
+		MetaTitle:         meta,
+		MetaURL:           metaURL,
+		Stats:             st,
+		Networks:          networks,
+		ReadOnly:          s.readOnly,
+		WriteAuthRequired: s.writeAuthRequired,
+	})
+}
+
 const maxRegisterForm = 4 << 10
 
 // register accepts the index page's registration form.
@@ -353,9 +383,10 @@ func retryAfter(d time.Duration) int {
 func (s *Server) contractRows(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	network := strings.TrimSpace(r.URL.Query().Get("network"))
+	tag := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tag")))
 	pageNumber := requestedPage(r)
 
-	page, err := s.list(r, query, network, pageNumber)
+	page, err := s.list(r, query, network, tag, pageNumber)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -364,6 +395,7 @@ func (s *Server) contractRows(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "contract_rows.html", indexData{
 		Query:     query,
 		Network:   network,
+		Tag:       tag,
 		Contracts: page.Contracts,
 		Total:     page.Total,
 		Page:      pageNumber,
@@ -451,10 +483,15 @@ func (s *Server) contract(w http.ResponseWriter, r *http.Request) {
 }
 
 // list runs a listing query for the UI, capped to a single screenful.
-func (s *Server) list(r *http.Request, query, network string, page int) (*store.ContractPage, error) {
+func (s *Server) list(r *http.Request, query, network, tag string, page int) (*store.ContractPage, error) {
+	var tags []string
+	if tag != "" {
+		tags = []string{tag}
+	}
 	filter := store.ListFilter{
 		Query:   query,
 		Network: network,
+		Tags:    tags,
 		Limit:   contractsPerPage,
 		Offset:  pageOffset(page),
 	}
@@ -492,6 +529,7 @@ func pageCount(total int) int {
 type indexData struct {
 	Query     string
 	Network   string
+	Tag       string
 	Networks  []string
 	Contracts []store.Contract
 	Total     int
@@ -527,10 +565,6 @@ type contractData struct {
 	Interface       *model.Interface
 	IsCurrent       bool
 	Networks        []string
-}
-
-type statsData struct {
-	Stats *store.StatsDetail
 }
 
 // render writes a template, buffering it first so that a failure midway
@@ -602,13 +636,16 @@ func funcs() template.FuncMap {
 		"markdown":       renderMarkdown,
 		"anchor":         anchor,
 		"anchorID":       anchorID,
-		"pageURL": func(query, network string, page int) string {
+		"pageURL": func(query, network string, page int, tags ...string) string {
 			values := url.Values{}
 			if query != "" {
 				values.Set("q", query)
 			}
 			if network != "" {
 				values.Set("network", network)
+			}
+			if len(tags) > 0 && tags[0] != "" {
+				values.Set("tag", tags[0])
 			}
 			if page > 1 {
 				values.Set("page", strconv.Itoa(page))

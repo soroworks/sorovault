@@ -48,6 +48,7 @@ type Server struct {
 	log       *slog.Logger
 	cache     *interfaceCache
 	rateLimit *clientLimiter
+	broker    *refresher.Broker
 
 	// lastSweep, when set, reports the most recent automatic refresh
 	// sweep. It is nil when refresh is disabled, and GET /api/stats then
@@ -74,7 +75,12 @@ func NewServer(reg *registry.Registry, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{reg: reg, log: log, cache: newInterfaceCache(interfaceCacheBytes)}
+	return &Server{
+		reg:    reg,
+		log:    log,
+		cache:  newInterfaceCache(interfaceCacheBytes),
+		broker: refresher.NewBroker(refresher.BrokerOptions{}),
+	}
 }
 
 // SetReadOnly makes the server's write routes refuse with 405 instead of
@@ -138,6 +144,7 @@ func (s *Server) Routes() chi.Router {
 	r.Get("/contracts/{id}", cacheable(s.getContract))
 	r.Patch("/contracts/{id}", s.write(s.renameContract))
 	r.Put("/contracts/{id}/source", s.write(s.updateContractSource))
+	r.Put("/contracts/{id}/tags", s.write(s.setContractTags))
 	r.Post("/contracts/{id}/verify", s.write(s.verifyPublisher))
 	r.Put("/contracts/{id}/deprecation", s.write(s.setContractDeprecation))
 	r.Delete("/contracts/{id}/deprecation", s.write(s.clearContractDeprecation))
@@ -155,6 +162,7 @@ func (s *Server) Routes() chi.Router {
 	r.Get("/stats", s.getStats)
 	r.Get("/audit", s.readProtected(s.listAudit))
 	r.Get("/upgrades", s.listUpgrades)
+	r.Get("/upgrades/stream", s.streamUpgrades)
 	r.Get("/upgrades.atom", s.upgradesAtom)
 	r.Get("/openapi.json", serveOpenAPI)
 	r.Post("/subscriptions", s.write(s.subscribeContract))
@@ -529,6 +537,34 @@ func (s *Server) updateContractSource(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, contract)
 }
 
+func (s *Server) setContractTags(w http.ResponseWriter, r *http.Request) {
+	var req tagsRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Tags == nil {
+		writeError(w, http.StatusBadRequest, "tags is required")
+		return
+	}
+	network, err := s.network(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	contractID := chi.URLParam(r, "id")
+	if err := s.reg.Store().SetTags(r.Context(), network, contractID, req.Tags); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	contract, err := s.reg.Store().GetContract(r.Context(), network, contractID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, contract)
+}
+
 // attest attaches a detached signature over the statement to the response.
 //
 // A signing failure leaves the response unsigned and logs it: the data is
@@ -894,7 +930,8 @@ func compressResponses(types ...string) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+			if !acceptsGzip(r.Header.Get("Accept-Encoding")) ||
+				strings.HasSuffix(r.URL.Path, "/upgrades/stream") {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -1089,6 +1126,7 @@ func (s *Server) listContracts(w http.ResponseWriter, r *http.Request) {
 		Functions:  q["function"],
 		Types:      q["type"],
 		Implements: q["implements"],
+		Tags:       q["tag"],
 		Limit:      intParam(q.Get("limit"), 0),
 		Offset:     offset,
 		Cursor:     cursor,
@@ -1177,6 +1215,7 @@ func (s *Server) getContract(w http.ResponseWriter, r *http.Request) {
 		Builtin:      builtin,
 		Name:         contract.Name,
 		Implements:   contract.Implements,
+		Tags:         contract.Tags,
 		SourceURL:    contract.SourceURL,
 		SourceCommit: contract.SourceCommit,
 		FirstSeen:    contract.FirstSeen.UTC(),
@@ -1459,13 +1498,34 @@ func (s *Server) registerContract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "contract_id is required")
 		return
 	}
+	if len(req.Tags) > 0 {
+		if _, err := store.ValidateTags(req.Tags); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 
 	result, err := s.reg.RegisterNamed(r.Context(), contractID, req.Name)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if len(req.Tags) > 0 {
+		merged := append([]string{}, result.Contract.Tags...)
+		merged = append(merged, req.Tags...)
+		if err := s.reg.Store().SetTags(r.Context(), result.Contract.Network, contractID, merged); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		updated, err := s.reg.Store().GetContract(r.Context(), result.Contract.Network, contractID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		result.Contract = *updated
+	}
 	s.recordAudit(r, store.AuditActionRegister, result.Contract.Network, result.Contract.ContractID)
+	s.publishUpgradeIfChanged(result)
 
 	status := http.StatusOK
 	if result.Created {
@@ -1567,6 +1627,7 @@ func (s *Server) registerOne(r *http.Request, contractID string) batchResult {
 		}
 	}
 	s.recordAudit(r, store.AuditActionRegister, result.Contract.Network, result.Contract.ContractID)
+	s.publishUpgradeIfChanged(result)
 
 	status := batchStatusUnchanged
 	switch {
@@ -1594,6 +1655,7 @@ func (s *Server) refreshContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAudit(r, store.AuditActionRefresh, result.Contract.Network, result.Contract.ContractID)
+	s.publishUpgradeIfChanged(result)
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -1741,10 +1803,10 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 	case errors.Is(err, registry.ErrNetworkMismatch):
 		return http.StatusServiceUnavailable, err.Error()
 
-	case errors.Is(err, registry.ErrBusy):
+	case errors.Is(err, registry.ErrBusy), errors.Is(err, refresher.ErrStreamFull):
 		return http.StatusServiceUnavailable, err.Error()
 
-	case errors.Is(err, registry.ErrInvalidClaim), errors.Is(err, registry.ErrInvalidName):
+	case errors.Is(err, registry.ErrInvalidClaim), errors.Is(err, registry.ErrInvalidName), errors.Is(err, store.ErrInvalidTag):
 		return http.StatusBadRequest, err.Error()
 
 	case errors.Is(err, registry.ErrNotDeployer):

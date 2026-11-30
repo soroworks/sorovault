@@ -332,7 +332,7 @@ back out of what it became. `--json` prints the same rows for scripts.
 | `DATABASE_MIN_CONNS` | `0` | connections the pool keeps open between requests |
 | `RPC_URL` | `https://soroban-testnet.stellar.org` | Stellar RPC endpoint contract code and upgrade events are read from (must be non-empty; e.g. `https://rpc-futurenet.stellar.org` for futurenet) |
 | `NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | the network you expect `RPC_URL` to serve (e.g. `Public Global Stellar Network ; September 2015` for mainnet) |
-| `HTTP_ADDR` | `:8080` | listen address for the JSON API and browse UI; default `:8080` listens on all interfaces (`--addr` overrides; e.g. `127.0.0.1:8080` to restrict to loopback) |
+| `HTTP_ADDR` | `:8080` | listen address for the JSON API and browse UI; an empty host listens on all interfaces, e.g. `127.0.0.1:8080` for loopback only (`--addr` overrides it) |
 | `METRICS_ADDR` | — (off) | separate `host:port` serving Prometheus metrics at `GET /metrics`; must differ from `HTTP_ADDR`. See [Metrics](#metrics) |
 | `TLS_CERT_FILE` | — | PEM certificate path; set with `TLS_KEY_FILE` to serve HTTPS (`--tls-cert` overrides) |
 | `TLS_KEY_FILE` | — | PEM private key path; set with `TLS_CERT_FILE` (`--tls-key` overrides) |
@@ -888,6 +888,33 @@ requests, which saves the handshake on the first request after an idle
 period; it is worth setting only when that latency matters and the database
 can afford the connections.
 
+**Example**
+
+Set `DATABASE_MAX_CONNS` to limit the maximum pool size, or `DATABASE_MIN_CONNS`
+to keep a minimum number of connections open between requests:
+
+```console
+$ export DATABASE_MAX_CONNS=20
+$ sorovault serve
+```
+
+Or override via the connection string:
+
+```text
+postgres://sorovault:password@localhost:5432/sorovault?sslmode=disable&pool_max_conns=20
+```
+
+The environment variable takes precedence over the connection string parameter.
+
+```console
+$ export DATABASE_MIN_CONNS=2
+$ sorovault serve
+```
+
+```text
+postgres://sorovault:password@localhost:5432/sorovault?sslmode=disable&pool_min_conns=2
+```
+
 The `migrate` command does not use this pool: it opens its own connection
 through golang-migrate, and migrations are short-lived either way.
 
@@ -901,6 +928,7 @@ through golang-migrate, and migrations are short-lived either way.
 | `POST` | `/api/wasm/{hash}` | catalog uploaded code before a contract runs it |
 | `GET` | `/api/wasm/{hash}` | read a catalogued uploaded-code interface — `?network=` |
 | `GET` | `/api/contracts/{id}` | the decoded ABI — `?network=`, `?wasm_hash=`, `?download=1` |
+| `PATCH` | `/api/contracts/{id}` | rename a contract — `{"name": "…"}` |
 | `GET` | `/api/wasm/{hash}/contracts` | every contract running a given WASM — `?network=`, `?ever=`, `?limit=`, `?offset=` |
 | `GET` | `/api/contracts/{id}` | the decoded ABI — `?network=`, `?wasm_hash=` |
 | `PATCH` | `/api/contracts/{id}` | rename the contract — `{"name": "Example Token"}` |
