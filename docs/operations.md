@@ -529,6 +529,15 @@ metric.
 PostgreSQL or RPC. It answers "is this process serving?", which is what a
 liveness probe should restart on. It is not a readiness check.
 
+Check it from the command line:
+
+```console
+$ curl -sS http://127.0.0.1:8080/healthz
+{"status":"ok","version":"0.2.0"}
+```
+
+Point a load balancer health check or a container liveness probe at this endpoint.
+
 There is no readiness endpoint. `sorovault doctor` is the dependency check: it
 verifies the database answers, the migrations are current and not dirty, the RPC
 endpoint is reachable, and its passphrase matches `NETWORK_PASSPHRASE`. It exits
