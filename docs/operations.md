@@ -523,6 +523,25 @@ for the available series. Monitor the process, database, RPC and logs as well:
 webhook delivery failures are reported in the logs and do not have a Prometheus
 metric.
 
+Check it from the command line:
+
+```console
+$ METRICS_ADDR=127.0.0.1:9090 sorovault serve
+$ curl -sS http://127.0.0.1:9090/metrics | grep '^sorovault_refresh_last_success_timestamp_seconds'
+sorovault_refresh_last_success_timestamp_seconds 0
+```
+
+The gauge reads `0` until the first sweep completes. Point Prometheus at the same address to scrape it:
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: sorovault
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+```
+
 ### Liveness and readiness
 
 `GET /healthz` returns `{"status":"ok","version":"..."}` and **does not touch**
