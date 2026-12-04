@@ -515,6 +515,19 @@ JSON. Rotating the secret is a coordinated change: SoroVault reads it at
 startup, and a receiver that still expects the old value will reject new
 messages.
 
+A delivered payload looks like this:
+
+```json
+{
+  "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "network": "testnet",
+  "old_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+  "new_wasm_hash": "0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
+  "interface_url": "/api/contracts/CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN?network=testnet&wasm_hash=0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
+  "changed_at": "2026-08-07T12:00:00Z"
+}
+```
+
 ## Monitoring
 
 When `METRICS_ADDR` is set, SoroVault exposes Prometheus metrics on that
