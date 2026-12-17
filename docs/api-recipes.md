@@ -508,6 +508,31 @@ $ curl -sS -X POST "$BASE/api/wasm/$OLD_HASH"
 `POST` returns **201** for a newly catalogued hash and **200** when it was
 already stored.
 
+For example, after the contract above upgrades from `$OLD_HASH` to
+`$NEW_HASH`, the default query no longer lists it, but `ever=true` still does:
+
+```console
+$ curl -sS "$BASE/api/wasm/$OLD_HASH/contracts?network=testnet&ever=true"
+{
+  "wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+  "network": "testnet",
+  "ever": true,
+  "contracts": [
+    {
+      "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+      "network": "testnet",
+      "current_wasm_hash": "0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
+      "first_seen": "2026-08-07T09:14:11Z",
+      "last_refreshed": "2026-09-01T10:02:00Z",
+      "current": false
+    }
+  ],
+  "total": 1,
+  "limit": 50,
+  "offset": 0
+}
+```
+
 ## 15. Deprecate a contract
 
 A team migrating off a contract does not remove it from the registry —
