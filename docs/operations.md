@@ -298,6 +298,41 @@ not include the `schema_migrations` table. Use `pg_dump` when you need the whole
 database. The snapshot format has a version field; an unsupported version is
 refused rather than guessed at.
 
+For example, to write a snapshot file and load it into a fresh database:
+
+```console
+$ DATABASE_URL=postgres://.../sorovault sorovault export -o backup.json
+wrote backup.json (148 contract(s))
+$ DATABASE_URL=postgres://.../sorovault_fresh sorovault migrate
+$ DATABASE_URL=postgres://.../sorovault_fresh sorovault import backup.json
+```
+
+A snapshot has this shape (values shortened):
+
+```json
+{
+  "version": 1,
+  "contracts": [
+    {
+      "contract": {
+        "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+        "network": "testnet",
+        "current_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+        "first_seen": "2026-08-07T09:14:11Z",
+        "last_refreshed": "2026-09-01T10:02:00Z"
+      },
+      "versions": [
+        {
+          "wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+          "interface": {},
+          "decoded_at": "2026-08-07T09:14:11Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
 Test a restore on a schedule. A backup that has never been restored is a
 hypothesis.
 
@@ -515,6 +550,27 @@ JSON. Rotating the secret is a coordinated change: SoroVault reads it at
 startup, and a receiver that still expects the old value will reject new
 messages.
 
+A delivered payload looks like this:
+
+```json
+{
+  "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "network": "testnet",
+  "old_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+  "new_wasm_hash": "0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
+  "interface_url": "/api/contracts/CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "changed_at": "2026-09-01T10:02:00Z"
+}
+```
+
+For example, to send a test event to a local receiver:
+
+```console
+$ REFRESH_WEBHOOK_URL=http://127.0.0.1:9000/hook \
+  REFRESH_WEBHOOK_SECRET=change-me \
+  sorovault serve
+```
+
 ## Monitoring
 
 When `METRICS_ADDR` is set, SoroVault exposes Prometheus metrics on that
@@ -523,11 +579,40 @@ for the available series. Monitor the process, database, RPC and logs as well:
 webhook delivery failures are reported in the logs and do not have a Prometheus
 metric.
 
+For example, to enable metrics and scrape them with `curl`:
+
+```console
+$ METRICS_ADDR=127.0.0.1:9090 sorovault serve
+$ curl -sS http://127.0.0.1:9090/metrics | grep '^sorovault_'
+sorovault_refresh_sweeps_total 12
+sorovault_refresh_sweep_errors_total 0
+sorovault_refresh_last_success_timestamp_seconds 1.762685521e+09
+sorovault_contracts_registered{network="testnet"} 148
+```
+
+A minimal Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: sorovault
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+```
+
 ### Liveness and readiness
 
 `GET /healthz` returns `{"status":"ok","version":"..."}` and **does not touch**
 PostgreSQL or RPC. It answers "is this process serving?", which is what a
 liveness probe should restart on. It is not a readiness check.
+
+For example:
+
+```console
+$ curl -sS http://127.0.0.1:8080/healthz
+{"status":"ok","version":"0.2.0"}
+```
+
+Point a load balancer health check or a container liveness probe at `GET /healthz`.
 
 There is no readiness endpoint. `sorovault doctor` is the dependency check: it
 verifies the database answers, the migrations are current and not dirty, the RPC
