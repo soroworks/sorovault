@@ -638,6 +638,23 @@ func ExampleNewRPCFetcher() {
 	// Test SDF Network ; September 2015 <nil>
 }
 
+// ExampleNetworkName shows the short labels records are stored under, and
+// that a private network keeps its passphrase as its namespace.
+func ExampleNetworkName() {
+	fmt.Println(stellar.NetworkName(stellar.NetworkPublic))
+	fmt.Println(stellar.NetworkName(stellar.NetworkTestnet))
+	fmt.Println(stellar.NetworkName(stellar.NetworkFuturenet))
+	fmt.Println(stellar.NetworkName("My Private Network ; 2026"))
+	fmt.Println(stellar.NetworkName(""))
+
+	// Output:
+	// public
+	// testnet
+	// futurenet
+	// My Private Network ; 2026
+	// unknown
+}
+
 // ExampleValidateContractID shows the cheap pre-flight check the CLI and API
 // run before spending a network round trip: a well-formed contract address is
 // accepted, and a malformed one is rejected rather than dialled.
