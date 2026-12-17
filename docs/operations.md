@@ -208,6 +208,24 @@ limit (that is `MAX_CONCURRENT_REGISTRATIONS`).
 Use `sslmode=verify-full` (or your platform's equivalent) for a database that
 is not on a private loopback network. Do not expose PostgreSQL publicly.
 
+For example, set the pool size on `serve` alone. `sorovault migrate`, `psql`
+and `pg_dump` reject a URL that carries `pool_max_conns`, so keep it out of
+the shared `DATABASE_URL`:
+
+```bash
+export DATABASE_URL='postgres://sorovault:PASSWORD@db:5432/sorovault?sslmode=verify-full'
+sorovault migrate
+DATABASE_URL="$DATABASE_URL&pool_max_conns=10" sorovault serve
+```
+
+To compare the connections in use with the server's limit:
+
+```bash
+psql -d "$DATABASE_URL" -c "SELECT count(*) AS in_use,
+  current_setting('max_connections') AS max_connections
+  FROM pg_stat_activity WHERE datname = current_database();"
+```
+
 ## Database sizing
 
 The registry has three tables:
