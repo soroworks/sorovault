@@ -3,6 +3,7 @@ package refresher_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -165,6 +166,22 @@ func (f *fixture) register(t *testing.T, id, fn string) {
 	f.fake.Deploy(id, moduleWith(t, fn))
 	_, err := f.reg.Register(context.Background(), id)
 	require.NoError(t, err)
+}
+
+// ExampleNew builds a Refresher over an offline registry, then shows that a
+// missing interval is refused rather than left to spin.
+func ExampleNew() {
+	reg := registry.New(stellartest.New(), spec.XDRDecoder{}, store.NewMemory(), registry.Options{})
+
+	r, err := refresher.New(reg, refresher.Options{Interval: time.Hour})
+	fmt.Println(r.Broker() != nil, err)
+
+	_, err = refresher.New(reg, refresher.Options{})
+	fmt.Println(err)
+
+	// Output:
+	// true <nil>
+	// refresher: interval must be positive, got 0s
 }
 
 func TestNewRejectsNonPositiveInterval(t *testing.T) {
