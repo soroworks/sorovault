@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -128,4 +129,45 @@ func TestMiddlewareIgnoresXForwardedFor(t *testing.T) {
 	require.NotNil(t, ip)
 	assert.True(t, ip.IsLoopback(), "the connection is local, not the forwarded address")
 	assert.NotContains(t, body, "203.0.113.7")
+}
+
+func TestMiddlewareRequestIDEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", 4096)
+
+	tests := []struct {
+		name     string
+		supplied string
+		// want is the ID expected back; empty means the server makes one.
+		want string
+	}{
+		{name: "empty header gets a generated ID", supplied: ""},
+		{name: "blank header gets a generated ID", supplied: "   "},
+		{name: "4 KiB ID is passed through untruncated", supplied: long, want: long},
+	}
+
+	srv := newMiddlewareServer(t, func(r chi.Router) {
+		r.Get("/id", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, chimiddleware.GetReqID(r.Context()))
+		})
+	})
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			headers := map[string]string{"X-Request-Id": tt.supplied}
+			status, header, body := middlewareRequest(t, srv, "/id", headers)
+			require.Equal(t, http.StatusOK, status)
+
+			if tt.want == "" {
+				require.NotEmpty(t, strings.TrimSpace(body))
+			} else {
+				assert.Equal(t, tt.want, body)
+			}
+			assert.Equal(t, body, header.Get("X-Request-Id"),
+				"the response advertises the same ID the handler sees")
+		})
+	}
 }
