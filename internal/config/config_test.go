@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -753,6 +754,25 @@ func TestParseAPITokens(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, tokens)
 	})
+}
+
+// ExampleParseAPITokens shows an API_TOKENS value holding two tokens, as
+// during a rotation, and the refusal of a token too short to be a secret.
+func ExampleParseAPITokens() {
+	tokens, err := config.ParseAPITokens("0123456789abcdef-old, 0123456789abcdef-new")
+	fmt.Println(len(tokens), err)
+	for _, token := range tokens {
+		fmt.Println(token)
+	}
+
+	_, err = config.ParseAPITokens("short")
+	fmt.Println(err != nil)
+
+	// Output:
+	// 2 <nil>
+	// 0123456789abcdef-old
+	// 0123456789abcdef-new
+	// true
 }
 
 func TestLoadAPITokens(t *testing.T) {
