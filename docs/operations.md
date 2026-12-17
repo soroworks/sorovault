@@ -281,6 +281,21 @@ psql -d "$DATABASE_URL" -c "SELECT network, contract_id, count(*) AS versions,
 
 There are two kinds of backup, and they are not substitutes.
 
+For example, a nightly script that takes one of each:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+dir=/var/backups/sorovault
+stamp=$(date +%F)
+
+# Full database, for disaster recovery
+pg_dump --format=custom --no-owner --file="$dir/db-$stamp.dump" "$DATABASE_URL"
+
+# Logical registry, for portability
+sorovault export "$dir/registry-$stamp.json"
+```
+
 ### Physical/logical database backup
 
 Use `pg_dump` (or your provider's continuous backup/WAL archiving) for disaster
