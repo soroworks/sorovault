@@ -343,6 +343,21 @@ export const networkName = "testnet";
 export const wasmHash = "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781";
 ```
 
+Import the downloaded file and call the contract through `connect`:
+
+```ts
+import { Buffer } from "buffer";
+import { connect } from "./zkvote";
+
+const client = await connect({
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  networkPassphrase: "Test SDF Network ; September 2015",
+});
+
+const tx = await client.has_voted({ nullifier: Buffer.alloc(32) });
+console.log(tx.result);
+```
+
 Further down are an `Errors` table, an interface for every struct/union/enum,
 one typed method per contract function, and:
 
@@ -400,7 +415,13 @@ $ curl -sS -X POST "$BASE/api/contracts/$CONTRACT/refresh"
 ```
 
 An unchanged contract returns `"changed": false` with no
-`previous_wasm_hash`.
+`previous_wasm_hash`. Print the latest upgrade in one line with `jq`:
+
+```console
+$ curl -sS "$BASE/api/upgrades?network=testnet&limit=1" \
+    | jq -r '.upgrades[0] | "\(.contract_id): \(.old_wasm_hash) -> \(.new_wasm_hash)"'
+CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN: c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781 -> 0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7
+```
 
 ## 12. Subscribe to the upgrade feed as Atom
 
@@ -429,6 +450,14 @@ $ curl -sS "$BASE/api/upgrades.atom?network=testnet&limit=5"
 `link` hrefs are paths, not absolute URLs: the instance does not know the
 address it is served under. A page with more events carries a `rel="next"`
 link. The content type is `application/atom+xml`.
+
+Save the feed to a file, or check its headers:
+
+```console
+$ curl -sS "$BASE/api/upgrades.atom?network=testnet&limit=5" -o upgrades.atom
+$ curl -sSI "$BASE/api/upgrades.atom?network=testnet&limit=5" | grep -i content-type
+content-type: application/atom+xml
+```
 
 ## 13. Read registry statistics
 
@@ -461,6 +490,13 @@ $ curl -sS "$BASE/api/stats"
 `last_refresh` is omitted when `REFRESH_INTERVAL` is `0` or no sweep has
 finished. `latest_contract` is omitted when the registry is empty. Counts cover
 every network in the database.
+
+Print the per-network counts with `jq`:
+
+```console
+$ curl -sS "$BASE/api/stats" | jq -r '.networks[] | "\(.network): \(.contracts) contracts, \(.versions) versions"'
+testnet: 1 contracts, 2 versions
+```
 
 ## 14. Find every contract running the same WASM
 
