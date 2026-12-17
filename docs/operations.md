@@ -265,6 +265,18 @@ autovacuum settings and monitor table and index bloat. The existing indexes
 cover the common paths: `contracts_by_last_refreshed`, `specs_by_contract` and
 `contracts_by_wasm_hash`.
 
+For example, to find the five contracts whose stored versions take the most
+space:
+
+```bash
+psql -d "$DATABASE_URL" -c "SELECT network, contract_id, count(*) AS versions,
+  pg_size_pretty(sum(pg_column_size(spec))) AS spec_size
+  FROM specs
+  GROUP BY network, contract_id
+  ORDER BY sum(pg_column_size(spec)) DESC
+  LIMIT 5;"
+```
+
 ## Backup and restore
 
 There are two kinds of backup, and they are not substitutes.
