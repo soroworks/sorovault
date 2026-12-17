@@ -604,6 +604,24 @@ Paging uses `limit` (default 50, maximum 200) and `offset`. Values that cannot
 be parsed fall back to the defaults rather than failing the request. Request
 bodies are limited to 64 KiB; a batch is limited to 20 contract IDs.
 
+On `/api/contracts`, page with `cursor` in preference to `offset`, which is
+deprecated there. For example, take `next` from one page and pass it back
+unchanged to get the following one; `next` is absent on the last page:
+
+```console
+$ curl -sS "$BASE/api/contracts?network=testnet&limit=1"
+{
+  "contracts": [ … ],
+  "total": 2,
+  "limit": 1,
+  "offset": 0,
+  "next": "<cursor>"
+}
+$ NEXT='<cursor>'   # the "next" value from the response above
+$ curl -sS -G "$BASE/api/contracts" -d network=testnet -d limit=1 \
+    --data-urlencode "cursor=$NEXT"
+```
+
 For the full schema and every parameter, fetch the live document:
 
 ```console
