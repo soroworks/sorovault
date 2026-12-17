@@ -323,6 +323,17 @@ connection string, so a half-restored registry is never served.
 If you need point-in-time recovery, configure WAL archiving in PostgreSQL. That
 is a database concern, not a SoroVault setting.
 
+For example, to check that a dump is readable and lists the data you expect
+before you need it:
+
+```bash
+pg_restore --list sorovault-2026-10-23.dump | grep 'TABLE DATA'
+```
+
+There should be a line each for `contracts`, `specs`, `wasm_specs` and
+`schema_migrations`, among others. This reads only the archive's table of
+contents, so it does not replace a test restore.
+
 ### Registry export
 
 `sorovault export` writes a versioned JSON snapshot of the logical registry:
