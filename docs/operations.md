@@ -45,6 +45,27 @@ in PostgreSQL. In-memory state — the resolved network label, the interface cac
 and the last sweep summary — is rebuilt on restart; the sweep summary is per
 replica.
 
+For example, one testnet instance that terminates TLS itself, with a database
+that already exists:
+
+```bash
+export DATABASE_URL=postgres://user:pass@db:5432/sorovault
+export RPC_URL=https://soroban-testnet.stellar.org
+export NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
+export TLS_CERT_FILE=/etc/sorovault/tls.crt
+export TLS_KEY_FILE=/etc/sorovault/tls.key
+
+sorovault migrate   # apply the schema
+sorovault doctor    # check the database, migrations and RPC endpoint
+sorovault serve     # listens on :8080 (HTTP_ADDR)
+```
+
+From another shell, using a name the certificate covers:
+
+```bash
+curl -fsS https://sorovault.example.com:8080/healthz
+```
+
 ### One network per process
 
 Writes and refresh sweeps use the network the process resolves from `RPC_URL`
