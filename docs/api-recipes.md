@@ -566,6 +566,22 @@ The browse page shows the successor as a link; `GET
 /api/contracts/$CONTRACT/deprecation?network=testnet` lifts the mark and
 answers with the restored contract.
 
+For example, to lift the mark once the migration is called off. The response is
+the contract with the three deprecation fields gone. If the server sets
+`API_TOKENS`, both this and the `PUT` above also need
+`-H "Authorization: Bearer $API_TOKEN"`:
+
+```console
+$ curl -sS -X DELETE "$BASE/api/contracts/$CONTRACT/deprecation?network=testnet"
+{
+  "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "network": "testnet",
+  "current_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+  "first_seen": "2026-08-07T09:14:11Z",
+  "last_refreshed": "2026-10-26T09:31:02Z"
+}
+```
+
 ## Errors, paging and limits
 
 Errors returned by these handlers are JSON. A contract that is not in the
