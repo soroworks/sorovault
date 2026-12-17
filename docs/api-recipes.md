@@ -197,6 +197,20 @@ The response is the public ABI JSON; `abi_version` is **1**. `current` is
 `true` because no `wasm_hash` selected an older version. Empty collections are
 `[]`, never `null`.
 
+To list just the function names, use `jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts/$CONTRACT?network=testnet" \
+    | jq -r '.interface.functions[].name'
+vote
+has_voted
+initialize
+get_proposal
+get_total_votes
+get_vote_params
+get_proposal_count
+```
+
 ## 6. List versions and read a superseded interface
 
 ```console
@@ -237,6 +251,15 @@ $ curl -sS "$BASE/api/contracts/$CONTRACT?network=testnet&wasm_hash=$OLD_HASH"
 
 Superseded versions stay retrievable forever by hash; they are not included in
 `?q=` search.
+
+To print one line per version, use `jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts/$CONTRACT/versions?network=testnet" \
+    | jq -r '.versions[] | "\(.wasm_hash) current=\(.current)"'
+0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7 current=true
+c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781 current=false
+```
 
 ## 7. List a contract's function signatures
 
@@ -294,6 +317,14 @@ $ curl -sS "$BASE/api/contracts/$CONTRACT/functions/has_voted?network=testnet"
 Function lookup is case-sensitive, matching Soroban symbol semantics. An
 unknown function is **404**, even when the contract exists.
 
+To print each input's name and type, use `jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts/$CONTRACT/functions/has_voted?network=testnet" \
+    | jq -r '.function.inputs[] | "\(.name): \(.type.display)"'
+nullifier: BytesN<32>
+```
+
 ## 9. Get a JSON Schema for a function's arguments
 
 The schema is JSON Schema 2020-12 and describes the arguments **object**; it is
@@ -319,6 +350,15 @@ $ curl -sS "$BASE/api/contracts/$CONTRACT/functions/has_voted/schema.json?networ
 The response content type is `application/schema+json`. Integers wider than 53
 bits are decimal strings, addresses and byte strings carry patterns, options
 are nullable, and user-defined types appear under `$defs`.
+
+To read which arguments are required and how `nullifier` is validated, use
+`jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts/$CONTRACT/functions/has_voted/schema.json?network=testnet" \
+    | jq -c '{required, pattern: .properties.nullifier.pattern}'
+{"required":["nullifier"],"pattern":"^[0-9a-fA-F]{64}$"}
+```
 
 ## 10. Download a typed TypeScript client
 
