@@ -587,3 +587,26 @@ func ExampleNewEnvMeta() {
 	// 25
 	// 25.1
 }
+
+// TestErrorEnumJSONRoundTrip checks that a contract error enum, including its
+// cases, survives a JSON round trip unchanged.
+func TestErrorEnumJSONRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	original := model.ErrorEnum{
+		Name: "Error",
+		Doc:  "Errors raised by the contract.",
+		Lib:  "contracts/listing",
+		Cases: []model.EnumCase{
+			{Name: "Unauthorized", Doc: "The caller is not authorized.", Value: 1},
+			{Name: "NotFound", Value: 2},
+		},
+	}
+
+	data, err := json.Marshal(original)
+	require.NoError(t, err)
+
+	var decoded model.ErrorEnum
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Equal(t, original, decoded, "ErrorEnum must survive a JSON round trip unchanged")
+}
