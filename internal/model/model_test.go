@@ -587,3 +587,23 @@ func ExampleNewEnvMeta() {
 	// 25
 	// 25.1
 }
+
+// TestEventParamJSONRoundTrip checks that an event parameter, with its type
+// and location, survives a JSON round trip unchanged.
+func TestEventParamJSONRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	original := model.EventParam{
+		Name:     "amount",
+		Doc:      "The amount transferred.",
+		Type:     model.Scalar(model.KindI128),
+		Location: "data",
+	}
+
+	data, err := json.Marshal(original)
+	require.NoError(t, err)
+
+	var decoded model.EventParam
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Equal(t, original, decoded, "EventParam must survive a JSON round trip unchanged")
+}
