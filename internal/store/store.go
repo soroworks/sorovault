@@ -733,6 +733,8 @@ const (
 	AuditActionVerifyPublisher  = "verify_publisher"
 	AuditActionSetDeprecation   = "set_deprecation"
 	AuditActionClearDeprecation = "clear_deprecation"
+	AuditActionRename           = "rename"
+	AuditActionUpdateTags       = "update_tags"
 )
 
 // AuditEntry is one recorded registry write operation.

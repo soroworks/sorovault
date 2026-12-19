@@ -530,7 +530,7 @@
     "/api/audit": {
       "get": {
         "summary": "List the write audit log",
-        "description": "Lists recorded registry write actions (registrations, refreshes, source edits, deprecations and publisher verifications) newest first. Protected by bearer authentication when API tokens are configured.",
+        "description": "Lists recorded registry write actions (registrations, refreshes, source edits, deprecations, publisher verifications, renames and tag updates) newest first. Protected by bearer authentication when API tokens are configured.",
         "operationId": "listAudit",
         "security": [{ "bearerToken": [] }],
         "parameters": [
@@ -932,7 +932,7 @@
         "type": "object",
         "properties": {
           "id": { "type": "integer" },
-          "action": { "type": "string", "description": "Write action performed (register, refresh, update_source, set_deprecation, clear_deprecation, verify_publisher)." },
+          "action": { "type": "string", "description": "Write action performed (register, refresh, update_source, set_deprecation, clear_deprecation, verify_publisher, rename, update_tags)." },
           "network": { "type": "string" },
           "contract_id": { "$ref": "#/components/schemas/ContractID" },
           "client_ip": { "type": "string" },

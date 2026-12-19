@@ -557,6 +557,7 @@ func (s *Server) setContractTags(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.recordAudit(r, store.AuditActionUpdateTags, network, contractID)
 	contract, err := s.reg.Store().GetContract(r.Context(), network, contractID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -654,7 +655,11 @@ func (s *Server) setContractDeprecation(w http.ResponseWriter, r *http.Request) 
 	}
 	if successor != "" {
 		if _, err := s.reg.Store().GetContract(r.Context(), network, successor); err != nil {
-			writeError(w, http.StatusBadRequest, "successor "+successor+" is not registered on "+network)
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "successor "+successor+" is not registered on "+network)
+				return
+			}
+			s.fail(w, r, err)
 			return
 		}
 	}
@@ -1552,6 +1557,7 @@ func (s *Server) renameContract(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.recordAudit(r, store.AuditActionRename, contract.Network, contract.ContractID)
 	writeJSON(w, http.StatusOK, contract)
 }
 
@@ -1701,7 +1707,11 @@ func (s *Server) subscribeContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	net, _ := s.network(r)
+	net, err := s.network(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	secret, err := s.reg.Store().Subscribe(r.Context(), net, req.ContractIDs, req.URL)
 	if err != nil {
 		s.fail(w, r, err)
