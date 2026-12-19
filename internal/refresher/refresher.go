@@ -454,6 +454,16 @@ func (r *Refresher) notifySubscribers(ctx context.Context, change Change) {
 			continue
 		}
 		if err := deliverWebhook(ctx, sub.URL, sub.ID, change, r.now, r.log, nil, 0); err != nil {
+			if errors.Is(err, errWebhookGone) {
+				if markErr := db.MarkSubscriptionInactive(ctx, sub.ID); markErr != nil {
+					r.log.WarnContext(ctx, "marking webhook subscription inactive failed",
+						"contract_id", change.ContractID)
+				} else {
+					r.log.InfoContext(ctx, "webhook subscription marked inactive",
+						"contract_id", change.ContractID)
+				}
+				continue
+			}
 			r.log.WarnContext(ctx, "subscription webhook failed")
 		}
 	}
