@@ -29,7 +29,7 @@ type app struct {
 	closers []func() error
 }
 
-// newApp loads configuration and connects the registry to Postgres and RPC.
+// newApp loads configuration and connects the registry to its store and RPC.
 // The configuration source is whatever --config named (or CONFIG_PATH),
 // layered under the environment.
 func newApp(ctx context.Context) (*app, error) {
@@ -41,7 +41,7 @@ func newApp(ctx context.Context) (*app, error) {
 	log := cfg.NewLogger(os.Stderr)
 	slog.SetDefault(log)
 
-	db, err := store.NewPostgres(ctx, cfg.DatabaseURL, store.PoolOptions{
+	db, err := store.Open(ctx, cfg.DatabaseURL, store.PoolOptions{
 		MaxConns: cfg.DatabaseMaxConns,
 		MinConns: cfg.DatabaseMinConns,
 	})
@@ -52,8 +52,12 @@ func newApp(ctx context.Context) (*app, error) {
 	// The pool in force is not always the one that was configured: pgx has
 	// defaults of its own, and the connection string can carry a size too.
 	// Logging the resolved numbers says which the process actually got.
-	pool := db.PoolConfig()
-	log.Info("database pool ready", "max_conns", pool.MaxConns, "min_conns", pool.MinConns)
+	if pg, ok := db.(*store.Postgres); ok {
+		pool := pg.PoolConfig()
+		log.Info("database pool ready", "max_conns", pool.MaxConns, "min_conns", pool.MinConns)
+	} else {
+		log.Info("sqlite store ready")
+	}
 
 	fetcher := stellar.NewRPCFetcher(cfg.RPCURL, nil)
 
@@ -112,7 +116,7 @@ func withStore(ctx context.Context, fn func(context.Context, store.Store) error)
 		return err
 	}
 
-	db, err := store.NewPostgres(ctx, cfg.DatabaseURL, store.PoolOptions{
+	db, err := store.Open(ctx, cfg.DatabaseURL, store.PoolOptions{
 		MaxConns: cfg.DatabaseMaxConns,
 		MinConns: cfg.DatabaseMinConns,
 	})

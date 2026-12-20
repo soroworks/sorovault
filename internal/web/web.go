@@ -50,6 +50,7 @@ type Server struct {
 }
 
 const contractsPerPage = 100
+const upgradesPerPage = 50
 
 // NewServer builds the UI server, parsing its templates up front so a
 // template error is a startup failure rather than a 500 in production.
@@ -94,6 +95,7 @@ func (s *Server) Routes() chi.Router {
 
 	r.Get("/", s.index)
 	r.Get("/stats", s.stats)
+	r.Get("/upgrades", s.upgrades)
 	r.Get("/sitemap.xml", s.sitemap)
 	r.Get("/sitemap-{page}.xml", s.sitemapPage)
 	r.Post("/contracts", s.write(s.register))
@@ -233,6 +235,30 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		Networks:          networks,
 		ReadOnly:          s.readOnly,
 		WriteAuthRequired: s.writeAuthRequired,
+	})
+}
+
+// upgrades renders one page of recent interface changes from the store's
+// upgrade feed.
+func (s *Server) upgrades(w http.ResponseWriter, r *http.Request) {
+	pageNumber := requestedPage(r)
+	filter := store.UpgradeFilter{
+		Limit:  upgradesPerPage,
+		Offset: pageOffsetFor(pageNumber, upgradesPerPage),
+	}
+	filter.Normalize()
+
+	page, err := s.reg.Store().ListUpgrades(r.Context(), filter)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	s.render(w, r, "upgrades.html", upgradesData{
+		Upgrades:  page.Upgrades,
+		Total:     page.Total,
+		Page:      pageNumber,
+		PageCount: pageCountFor(page.Total, upgradesPerPage),
 	})
 }
 
@@ -508,22 +534,30 @@ func requestedPage(r *http.Request) int {
 }
 
 func pageOffset(page int) int {
+	return pageOffsetFor(page, contractsPerPage)
+}
+
+func pageOffsetFor(page, pageSize int) int {
 	if page <= 1 {
 		return 0
 	}
 
 	maxInt := int(^uint(0) >> 1)
-	if page-1 > maxInt/contractsPerPage {
+	if page-1 > maxInt/pageSize {
 		return maxInt
 	}
-	return (page - 1) * contractsPerPage
+	return (page - 1) * pageSize
 }
 
 func pageCount(total int) int {
+	return pageCountFor(total, contractsPerPage)
+}
+
+func pageCountFor(total, pageSize int) int {
 	if total <= 0 {
 		return 0
 	}
-	return (total + contractsPerPage - 1) / contractsPerPage
+	return 1 + (total-1)/pageSize
 }
 
 type indexData struct {
@@ -553,6 +587,13 @@ type indexData struct {
 type registerData struct {
 	ContractID string
 	Error      string
+}
+
+type upgradesData struct {
+	Upgrades  []store.Upgrade
+	Total     int
+	Page      int
+	PageCount int
 }
 
 type contractData struct {
