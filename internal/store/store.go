@@ -78,6 +78,17 @@ type ContractSnapshot struct {
 	Versions []SpecSnapshot `json:"versions"`
 }
 
+// ImportSummary reports what an Import did with the contracts in a
+// snapshot: how many it added and how many it left alone because the
+// registry already held them.
+type ImportSummary struct {
+	// Added is the number of contracts inserted into the registry.
+	Added int `json:"added"`
+	// Skipped is the number of contracts in the snapshot the registry
+	// already held, which the import left untouched.
+	Skipped int `json:"skipped"`
+}
+
 // SpecSnapshot is one stored interface version. The row ID and the search
 // symbols are deliberately absent: they are storage details that both
 // implementations can rebuild.
@@ -865,8 +876,9 @@ type Store interface {
 
 	// Import loads a snapshot. With merge false it requires an empty
 	// registry; with merge true it adds the contracts and versions that are
-	// missing and leaves existing records untouched.
-	Import(ctx context.Context, snapshot *Snapshot, merge bool) error
+	// missing and leaves existing records untouched. The summary reports how
+	// many contracts were added and how many were skipped as already present.
+	Import(ctx context.Context, snapshot *Snapshot, merge bool) (ImportSummary, error)
 
 	// SaveWasmSpec records an interface by network and WASM hash, independent
 	// of any deployed contract.

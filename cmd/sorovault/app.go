@@ -103,6 +103,30 @@ func (a *app) fetchContext(ctx context.Context) (context.Context, context.Cancel
 	return context.WithTimeout(ctx, a.cfg.RPCTimeout)
 }
 
+// resolveNetwork asks the configured RPC endpoint which network it serves,
+// without opening a database. The answer is the same one Registry.Network
+// gives — the RPC's passphrase, checked against the passphrase the operator
+// configured — so a command that only needs the network (claim sign) does
+// not require DATABASE_URL.
+func resolveNetwork(ctx context.Context) (string, error) {
+	netCfg, err := config.LoadNetwork(configPath)
+	if err != nil {
+		return "", err
+	}
+
+	fetcher := stellar.NewRPCFetcher(netCfg.RPCURL, nil)
+	defer func() { _ = fetcher.Close() }()
+
+	passphrase, err := fetcher.Network(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := registry.CheckPassphrase(passphrase, netCfg.NetworkPassphrase); err != nil {
+		return "", err
+	}
+	return stellar.NetworkName(passphrase), nil
+}
+
 // withStore runs fn against the database alone. Commands that only move
 // registry data between stores use it so they cannot accidentally depend on
 // RPC: export and import must work during an outage.

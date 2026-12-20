@@ -170,6 +170,13 @@ the command asks for confirmation before deleting anything.`,
 					}
 				}
 
+				// Check the contract is registered before asking for
+				// confirmation: prompting to delete something that does not
+				// exist only wastes the operator's answer.
+				if _, err := a.registry.Store().GetContract(ctx, net, contractID); err != nil {
+					return err
+				}
+
 				if !yes {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Remove %s from %s and all its versions? [y/N] ", contractID, net)
 					if !confirmed(cmd.InOrStdin()) {
@@ -304,10 +311,11 @@ it works when the network is unavailable.`,
 			}
 
 			return withStore(cmd.Context(), func(ctx context.Context, s store.Store) error {
-				if err := s.Import(ctx, &snapshot, merge); err != nil {
+				sum, err := s.Import(ctx, &snapshot, merge)
+				if err != nil {
 					return err
 				}
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "imported %d contract(s)\n", len(snapshot.Contracts))
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "imported %d contract(s), skipped %d already present\n", sum.Added, sum.Skipped)
 				return nil
 			})
 		},

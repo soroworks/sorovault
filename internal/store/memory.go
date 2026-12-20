@@ -626,12 +626,14 @@ func (m *Memory) Export(ctx context.Context) (*Snapshot, error) {
 }
 
 // Import loads a snapshot into the memory store, preserving timestamps.
-func (m *Memory) Import(ctx context.Context, snapshot *Snapshot, merge bool) error {
+// The summary reports how many contracts were added and how many were
+// skipped because the registry already held them.
+func (m *Memory) Import(ctx context.Context, snapshot *Snapshot, merge bool) (ImportSummary, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return ImportSummary{}, err
 	}
 	if err := validateSnapshot(snapshot); err != nil {
-		return err
+		return ImportSummary{}, err
 	}
 
 	prepared := make([]ContractSnapshot, 0, len(snapshot.Contracts))
@@ -643,7 +645,7 @@ func (m *Memory) Import(ctx context.Context, snapshot *Snapshot, merge bool) err
 		for i := range cs.Versions {
 			cloned, err := cloneInterface(cs.Versions[i].Interface)
 			if err != nil {
-				return err
+				return ImportSummary{}, err
 			}
 			cs.Versions[i].Interface = cloned
 		}
@@ -654,13 +656,17 @@ func (m *Memory) Import(ctx context.Context, snapshot *Snapshot, merge bool) err
 	defer m.mu.Unlock()
 
 	if !merge && len(m.contracts) > 0 {
-		return ErrRegistryNotEmpty
+		return ImportSummary{}, ErrRegistryNotEmpty
 	}
 
+	var sum ImportSummary
 	for _, cs := range prepared {
 		k := key(cs.Contract.Network, cs.Contract.ContractID)
-		if _, exists := m.contracts[k]; !exists {
+		if _, exists := m.contracts[k]; exists {
+			sum.Skipped++
+		} else {
 			m.contracts[k] = cs.Contract
+			sum.Added++
 		}
 		for _, version := range cs.Versions {
 			if m.hasVersion(k, version.WasmHash) {
@@ -677,7 +683,7 @@ func (m *Memory) Import(ctx context.Context, snapshot *Snapshot, merge bool) err
 			})
 		}
 	}
-	return nil
+	return sum, nil
 }
 
 // hasVersion reports whether a contract already has a stored version for a

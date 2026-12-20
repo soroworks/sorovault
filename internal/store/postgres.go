@@ -523,24 +523,26 @@ func (p *Postgres) Export(ctx context.Context) (*Snapshot, error) {
 }
 
 // Import loads a snapshot in one transaction, preserving every timestamp.
-func (p *Postgres) Import(ctx context.Context, snapshot *Snapshot, merge bool) error {
+// The summary reports how many contracts were inserted and how many were
+// skipped because the registry already held them.
+func (p *Postgres) Import(ctx context.Context, snapshot *Snapshot, merge bool) (ImportSummary, error) {
 	if err := validateSnapshot(snapshot); err != nil {
-		return err
+		return ImportSummary{}, err
 	}
 
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("store: begin import: %w", err)
+		return ImportSummary{}, fmt.Errorf("store: begin import: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once the tx is committed
 
 	if !merge {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contracts)`).Scan(&exists); err != nil {
-			return fmt.Errorf("store: checking registry is empty: %w", err)
+			return ImportSummary{}, fmt.Errorf("store: checking registry is empty: %w", err)
 		}
 		if exists {
-			return ErrRegistryNotEmpty
+			return ImportSummary{}, ErrRegistryNotEmpty
 		}
 	}
 
@@ -559,37 +561,46 @@ func (p *Postgres) Import(ctx context.Context, snapshot *Snapshot, merge bool) e
 		VALUES ($1, $2, $3, $4, $5, to_tsvector('simple', $6), $7)
 		ON CONFLICT (network, contract_id, wasm_hash) DO NOTHING`
 
+	var sum ImportSummary
 	for _, cs := range snapshot.Contracts {
 		c := cs.Contract
 		tags := c.Tags
 		if tags == nil {
 			tags = []string{}
 		}
-		if _, err := tx.Exec(ctx, insertContract,
+		tag, execErr := tx.Exec(ctx, insertContract,
 			c.Network, c.ContractID, c.CurrentWasmHash, c.Name, c.SourceURL, c.SourceCommit,
 			c.FirstSeen, c.LastRefreshed, c.MissingSince,
 			c.Implements, tags, c.DeprecatedSince, c.Successor, c.DeprecationNote,
-			c.Creator, int64(c.CreatedLedger), c.VerifiedBy, c.VerifiedAt, c.VerifiedWasmHash); err != nil {
-			return fmt.Errorf("store: importing contract %s: %w", c.ContractID, err)
+			c.Creator, int64(c.CreatedLedger), c.VerifiedBy, c.VerifiedAt, c.VerifiedWasmHash)
+		if execErr != nil {
+			return ImportSummary{}, fmt.Errorf("store: importing contract %s: %w", c.ContractID, execErr)
+		}
+		// ON CONFLICT DO NOTHING leaves the row untouched when the contract
+		// is already there, so the tag says which happened.
+		if tag.RowsAffected() > 0 {
+			sum.Added++
+		} else {
+			sum.Skipped++
 		}
 
 		for _, version := range cs.Versions {
 			body, err := json.Marshal(version.Interface)
 			if err != nil {
-				return fmt.Errorf("store: encoding imported spec for %s: %w", c.ContractID, err)
+				return ImportSummary{}, fmt.Errorf("store: encoding imported spec for %s: %w", c.ContractID, err)
 			}
 			if _, err := tx.Exec(ctx, insertSpec,
 				c.Network, c.ContractID, version.WasmHash, body,
 				joinSymbols(version.Interface), joinDocs(version.Interface), version.DecodedAt); err != nil {
-				return fmt.Errorf("store: importing spec for %s: %w", c.ContractID, err)
+				return ImportSummary{}, fmt.Errorf("store: importing spec for %s: %w", c.ContractID, err)
 			}
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("store: commit import: %w", err)
+		return ImportSummary{}, fmt.Errorf("store: commit import: %w", err)
 	}
-	return nil
+	return sum, nil
 }
 
 // ListContracts returns a filtered, paged listing ordered by most recently

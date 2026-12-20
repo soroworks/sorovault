@@ -322,6 +322,36 @@ func Load() (*Config, error) {
 	return LoadWith("")
 }
 
+// NetworkSettings is the part of the configuration a command needs to ask
+// the configured RPC endpoint which network it serves.
+type NetworkSettings struct {
+	// RPCURL is the Stellar RPC endpoint to ask.
+	RPCURL string
+	// NetworkPassphrase is the network the operator expects the endpoint
+	// to serve.
+	NetworkPassphrase string
+}
+
+// LoadNetwork resolves RPC_URL and NETWORK_PASSPHRASE over the same layered
+// source as LoadWith — the config file when configPath names one, then the
+// environment — without requiring DATABASE_URL. Commands that only need the
+// network, such as "claim sign", use it so they do not need a database.
+func LoadNetwork(configPath string) (NetworkSettings, error) {
+	src := &source{}
+	if configPath != "" {
+		file, err := loadConfigFile(configPath)
+		if err != nil {
+			return NetworkSettings{}, err
+		}
+		src.file = file
+	}
+
+	return NetworkSettings{
+		RPCURL:            envOr(src, "RPC_URL", DefaultRPCURL),
+		NetworkPassphrase: envOr(src, "NETWORK_PASSPHRASE", DefaultNetworkPassphrase),
+	}, nil
+}
+
 // LoadWith loads configuration the way Load does, layered: when configPath
 // names a YAML file, its values are the base layer and the environment
 // overrides them key by key. An empty path is Load exactly.

@@ -794,6 +794,40 @@ func writeConfigFile(t *testing.T, content string) string {
 	return path
 }
 
+// TestLoadNetworkNeedsNoDatabase pins the reason LoadNetwork exists: a
+// command that only asks the RPC which network it serves must not need a
+// database to resolve RPC_URL and NETWORK_PASSPHRASE.
+func TestLoadNetworkNeedsNoDatabase(t *testing.T) {
+	setEnv(t, map[string]string{})
+
+	got, err := config.LoadNetwork("")
+	require.NoError(t, err, "no DATABASE_URL is needed to resolve the network settings")
+	assert.Equal(t, config.DefaultRPCURL, got.RPCURL)
+	assert.Equal(t, config.DefaultNetworkPassphrase, got.NetworkPassphrase)
+
+	setEnv(t, map[string]string{
+		"RPC_URL":            "https://rpc.example",
+		"NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
+	})
+	got, err = config.LoadNetwork("")
+	require.NoError(t, err)
+	assert.Equal(t, "https://rpc.example", got.RPCURL)
+	assert.Equal(t, "Test SDF Network ; September 2015", got.NetworkPassphrase)
+
+	// The file is the base layer and the environment overrides it, as with
+	// LoadWith; an unknown key is still refused.
+	path := writeConfigFile(t, "rpc_url: \"https://file.example\"\nnetwork_passphrase: \"file passphrase\"\n")
+	setEnv(t, map[string]string{"NETWORK_PASSPHRASE": "env passphrase"})
+	got, err = config.LoadNetwork(path)
+	require.NoError(t, err)
+	assert.Equal(t, "https://file.example", got.RPCURL)
+	assert.Equal(t, "env passphrase", got.NetworkPassphrase)
+
+	bad := writeConfigFile(t, "zod: 1\n")
+	_, err = config.LoadNetwork(bad)
+	assert.ErrorContains(t, err, "unknown key")
+}
+
 func TestLoadWithConfigFile(t *testing.T) {
 	// The environment is cleared to the test set; a file value must
 	// therefore surface everywhere the environment is silent.

@@ -434,9 +434,11 @@ func (s *Server) decodeWasm(w http.ResponseWriter, r *http.Request) {
 		// There is no contract ID or network yet — the module is not
 		// deployed — so only the hash, derived from the bytes at hand,
 		// identifies the interface version the client was built from.
+		// ?zod=1 asks for the same runtime schemas client.ts offers.
 		sum := sha256.Sum256(module)
 		source, err := codegen.TypeScript(iface, codegen.Source{
 			WasmHash: hex.EncodeToString(sum[:]),
+			WithZod:  r.URL.Query().Get("zod") != "",
 		})
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())

@@ -1445,8 +1445,9 @@ before it is ever deployed — a doc comment that should have rendered, a type
 that should have changed — `POST /api/decode` with the file as the request
 body (raw or as a `multipart/form-data` file) answers with the ABI JSON and
 stores nothing; `?format=ts` returns the generated TypeScript client
-instead. The body is limited to 512 KiB, four times the 128 KiB the network
-allows as contract code.
+instead, and `?format=ts&zod=1` appends Zod schemas the same way
+`client.ts?zod=1` does. The body is limited to 512 KiB, four times the
+128 KiB the network allows as contract code.
 
 Attach a contract repository URL and an optional 40- or 64-character commit
 hash with `PUT /api/contracts/{id}/source`; the browse page displays the
