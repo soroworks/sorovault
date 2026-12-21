@@ -294,6 +294,12 @@ func corsMiddleware(origins []string) func(http.Handler) http.Handler {
 	return cors.Handler(cors.Options{
 		AllowedOrigins: origins,
 		AllowedMethods: methods,
+		AllowedHeaders: []string{
+			"Authorization",
+			"Content-Type",
+			"If-None-Match",
+			"Last-Event-ID",
+		},
 		ExposedHeaders: []string{"Retry-After"},
 		MaxAge:         int((5 * time.Minute).Seconds()),
 	})
