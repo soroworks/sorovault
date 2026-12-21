@@ -346,7 +346,7 @@ back out of what it became. `--json` prints the same rows for scripts.
 | `REFRESH_EVENTS_INTERVAL` | `10s` | how often new upgrade events are read; minimum `2s` |
 | `SIGNING_KEY` | — | sign interface responses with this Ed25519 key (base64 32-byte seed; or `SIGNING_KEY_FILE`). `sorovault keygen` makes one |
 | `SIGNING_RETIRED_KEYS` | — | comma-separated base64 public keys of earlier signing keys, kept at `GET /api/keys` so old signatures stay verifiable |
-| `RATE_LIMIT_PER_MINUTE` | `30` | registrations and refreshes allowed per client per minute |
+| `RATE_LIMIT_PER_MINUTE` | `30` | registrations and refreshes allowed per client per minute; `0` disables the limit |
 | `RATE_LIMIT_BURST` | `10` | how many of those may arrive at once |
 | `TRUST_X_FORWARDED_FOR` | `false` | use the first `X-Forwarded-For` address as the client; only behind a trusted proxy |
 | `CORS_ORIGINS` | — | comma-separated exact browser origins, or `*` for read-only routes only |

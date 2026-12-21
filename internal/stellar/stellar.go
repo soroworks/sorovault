@@ -33,6 +33,11 @@ var ErrWasmNotFound = errors.New("stellar: wasm not found on network")
 // its rate limit was exceeded.
 var ErrRateLimited = errors.New("stellar: RPC rate limit exceeded")
 
+// ErrInvalidContractID reports that a string is not a well-formed contract
+// address. ValidateContractID wraps it, so callers can match it with
+// errors.Is instead of reading the message text.
+var ErrInvalidContractID = errors.New("is not a valid contract address")
+
 // Contract is a deployed contract's code as fetched from the network.
 type Contract struct {
 	// ID is the contract's strkey address ("C...").

@@ -618,7 +618,8 @@ func TestRateLimit(t *testing.T) {
 	}{
 		{name: "defaults", want: config.DefaultRateLimitPerMinute},
 		{name: "a configured limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "120"}, want: 120},
-		{name: "zero is not a limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "0"}, wantErr: "between"},
+		{name: "zero disables the limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "0"}, want: 0},
+		{name: "a negative limit is refused", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "-1"}, wantErr: "between"},
 		{name: "not a number", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "lots"}, wantErr: "RATE_LIMIT_PER_MINUTE"},
 	}
 
@@ -1121,7 +1122,7 @@ func TestLoadEdgeCases(t *testing.T) {
 			name: "boundary values for rate limit per minute below lower bound",
 			vars: map[string]string{
 				"DATABASE_URL":          testDatabaseURL,
-				"RATE_LIMIT_PER_MINUTE": "0",
+				"RATE_LIMIT_PER_MINUTE": "-1",
 			},
 			want: "RATE_LIMIT_PER_MINUTE",
 		},

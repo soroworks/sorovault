@@ -1837,9 +1837,10 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 }
 
 // isBadContractID reports whether err came from strkey rejecting an address.
+// The stellar package wraps ErrInvalidContractID, so the check survives any
+// reworded message: errors.Is replaces matching on the error text.
 func isBadContractID(err error) bool {
-	return strings.Contains(err.Error(), "is not a valid contract address") ||
-		strings.Contains(err.Error(), "is not a contract address")
+	return errors.Is(err, stellar.ErrInvalidContractID)
 }
 
 // intParam parses a query parameter, falling back on anything unparseable

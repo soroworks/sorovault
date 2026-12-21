@@ -683,6 +683,9 @@ that pins @stellar/stellar-sdk and buffer as peer dependencies, a tsconfig.json
 and a README, ready to publish or install from a tarball.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// The language names are matched case-insensitively, so --lang TS
+			// means the same as --lang ts.
+			lang = strings.ToLower(strings.TrimSpace(lang))
 			if lang != "ts" && lang != "typescript" && lang != "md" && lang != "markdown" &&
 				lang != "examples" && lang != "go" && lang != "golang" && lang != "py" && lang != "python" {
 				return fmt.Errorf("unsupported --lang %q (supported: ts, go, py, md, examples)", lang)
@@ -700,6 +703,12 @@ and a README, ready to publish or install from a tarball.`,
 				}
 			} else if pkgVersion != "" {
 				return fmt.Errorf("--package-version only applies to --package")
+			}
+			// Only --package and --lang go read --name; every other mode
+			// would write a client that never uses it, so say so instead of
+			// accepting the flag and dropping it.
+			if !asPackage && lang != "go" && lang != "golang" && strings.TrimSpace(packageName) != "" {
+				return fmt.Errorf("--name applies only to --package or --lang go, not --lang %s", lang)
 			}
 			if withZod && lang != "ts" && lang != "typescript" {
 				return fmt.Errorf("--zod generates TypeScript schemas, so it needs --lang ts")
@@ -795,7 +804,7 @@ and a README, ready to publish or install from a tarball.`,
 	cmd.Flags().BoolVar(&withZod, "zod", false, "append Zod schemas to the TypeScript output (ts only)")
 	cmd.Flags().StringVarP(&output, "output", "o", "", "write to this file, or this directory with --package")
 	cmd.Flags().BoolVar(&asPackage, "package", false, "write a complete npm package instead of one file")
-	cmd.Flags().StringVar(&packageName, "name", "", "npm package name for --package (@scope/name), or Go package name for --lang go")
+	cmd.Flags().StringVar(&packageName, "name", "", "npm package name for --package (@scope/name), or Go package name for --lang go (only those modes use it)")
 	cmd.Flags().StringVar(&pkgVersion, "package-version", "", "version for --package (default: derived from the WASM hash)")
 	registerContractIDCompletion(cmd)
 	registerNetworkCompletion(cmd)
