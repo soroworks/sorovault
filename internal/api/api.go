@@ -10,6 +10,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -733,23 +734,11 @@ func (s *Server) getTypeScriptClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var deprecation *codegen.Deprecation
-	if contract, err := s.reg.Store().GetContract(r.Context(), network, contractID); err == nil && contract.DeprecatedSince != nil {
-		// The client is generated from the interface, but the mark is
-		// on the contract: a generated file exported today should warn
-		// its importer about a migration that happened last week.
-		deprecation = &codegen.Deprecation{
-			Since:     contract.DeprecatedSince.UTC().Format(time.RFC3339),
-			Successor: contract.Successor,
-			Note:      contract.DeprecationNote,
-		}
-	}
-
 	source, err := codegen.TypeScript(stored.Interface, codegen.Source{
 		ContractID:  stored.ContractID,
 		Network:     stored.Network,
 		WasmHash:    stored.WasmHash,
-		Deprecation: deprecation,
+		Deprecation: s.clientDeprecation(r.Context(), network, contractID),
 		WithZod:     r.URL.Query().Get("zod") != "",
 	})
 	if err != nil {
@@ -788,9 +777,10 @@ func (s *Server) getGoClient(w http.ResponseWriter, r *http.Request) {
 	}
 
 	source, err := codegen.Go(stored.Interface, codegen.Source{
-		ContractID: stored.ContractID,
-		Network:    stored.Network,
-		WasmHash:   stored.WasmHash,
+		ContractID:  stored.ContractID,
+		Network:     stored.Network,
+		WasmHash:    stored.WasmHash,
+		Deprecation: s.clientDeprecation(r.Context(), network, contractID),
 	}, strings.TrimSpace(r.URL.Query().Get("pkg")))
 	if err != nil {
 		// The interface decoded, but cannot be expressed as Go —
@@ -827,9 +817,10 @@ func (s *Server) getPythonClient(w http.ResponseWriter, r *http.Request) {
 	}
 
 	source, err := codegen.Python(stored.Interface, codegen.Source{
-		ContractID: stored.ContractID,
-		Network:    stored.Network,
-		WasmHash:   stored.WasmHash,
+		ContractID:  stored.ContractID,
+		Network:     stored.Network,
+		WasmHash:    stored.WasmHash,
+		Deprecation: s.clientDeprecation(r.Context(), network, contractID),
 	})
 	if err != nil {
 		// The interface decoded, but cannot be expressed as Python —
@@ -844,6 +835,22 @@ func (s *Server) getPythonClient(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+contractID+`.client.py"`)
 	}
 	_, _ = w.Write([]byte(source)) //nolint:gosec // generated Python, served as text/plain with nosniff
+}
+
+// clientDeprecation returns the deprecation mark to carry into a generated
+// client, or nil when the contract is active. The client is generated from
+// the interface, but the mark is on the contract: a generated file exported
+// today should warn its importer about a migration that happened last week.
+func (s *Server) clientDeprecation(ctx context.Context, network, contractID string) *codegen.Deprecation {
+	contract, err := s.reg.Store().GetContract(ctx, network, contractID)
+	if err != nil || contract.DeprecatedSince == nil {
+		return nil
+	}
+	return &codegen.Deprecation{
+		Since:     contract.DeprecatedSince.UTC().Format(time.RFC3339),
+		Successor: contract.Successor,
+		Note:      contract.DeprecationNote,
+	}
 }
 
 // cacheLifetime is how long a response pinned by ?wasm_hash= may be reused
