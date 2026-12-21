@@ -241,6 +241,7 @@ func (r *Refresher) sweepAndLog(ctx context.Context) {
 		"missing", sum.Missing,
 		"failed", sum.Failed,
 		"took", r.now().Sub(start).Round(time.Millisecond),
+		"busy", sum.Busy,
 	)
 }
 
