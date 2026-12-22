@@ -92,6 +92,28 @@ func TestCORSAllowlist(t *testing.T) {
 		assert.Contains(t, resp.Header.Get("Access-Control-Allow-Methods"), http.MethodPost)
 	})
 
+	t.Run("DELETE preflight", func(t *testing.T) {
+		resp := corsRequest(t, srv, http.MethodOptions, "/api/contracts",
+			"https://app.example.test", http.MethodDelete)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "https://app.example.test", resp.Header.Get("Access-Control-Allow-Origin"))
+		assert.Contains(t, resp.Header.Get("Access-Control-Allow-Methods"), http.MethodDelete)
+	})
+
+	t.Run("Authorization header preflight", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodOptions, "/api/contracts", nil)
+		req.Header.Set("Origin", "https://app.example.test")
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		req.Header.Set("Access-Control-Request-Headers", "Authorization")
+
+		resp := httptest.NewRecorder()
+		srv.Config.Handler.ServeHTTP(resp, req)
+
+		assert.Equal(t, http.StatusOK, resp.Code)
+		assert.Equal(t, "https://app.example.test", resp.Header().Get("Access-Control-Allow-Origin"))
+		assert.Contains(t, resp.Header().Get("Access-Control-Allow-Headers"), "Authorization")
+	})
+
 	t.Run("disallowed preflight", func(t *testing.T) {
 		resp := corsRequest(t, srv, http.MethodOptions, "/api/contracts",
 			"https://evil.example.test", http.MethodPost)

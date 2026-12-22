@@ -124,7 +124,7 @@
         "security": [{ "bearerToken": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeRequest" } } } },
         "responses": {
-          "200": { "description": "Subscription registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeResponse" } } } },
+          "201": { "description": "Subscription created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeResponse" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" }
         }
       },

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -317,6 +318,29 @@ func TestDoctorReportCountsFailures(t *testing.T) {
 	assert.False(t, report.OK)
 	assert.Equal(t, 2, report.failed())
 	assert.Len(t, report.Checks, 4)
+}
+
+// TestDoctorChecksAreBoundedByTimeout proves a hung dependency cannot hang
+// the doctor: each check runs under its own timeout.
+func TestDoctorChecksAreBoundedByTimeout(t *testing.T) {
+	t.Parallel()
+
+	deps := healthyDoctorDeps()
+	deps.Timeout = 20 * time.Millisecond
+	deps.Ping = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	out, err := runDoctorCmd(t, deps)
+	require.Error(t, err)
+	assert.Contains(t, out, "deadline exceeded")
+	assert.Contains(t, out, "FAIL  database")
+
+	// The other checks still run and pass after the hung one times out.
+	assert.Contains(t, out, "PASS  migrations")
+	assert.Contains(t, out, "PASS  rpc")
+	assert.Contains(t, out, "PASS  passphrase")
 }
 
 // TestDoctorRejectsArguments proves the command takes none.

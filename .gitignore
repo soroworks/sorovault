@@ -6,7 +6,7 @@
 /sorovault.exe
 
 # Coverage
-coverage.out
+coverage*.out
 coverage.html
 
 # Local configuration

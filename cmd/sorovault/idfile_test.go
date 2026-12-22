@@ -28,6 +28,17 @@ func TestLoadContractIDsFromStdin(t *testing.T) {
 	assert.Equal(t, []string{"C-one", "C-two"}, got)
 }
 
+func TestLoadContractIDsDeduplicatesPreservingOrder(t *testing.T) {
+	t.Parallel()
+
+	path := t.TempDir() + "/ids.txt"
+	require.NoError(t, os.WriteFile(path, []byte("C-two\nC-one\nC-two\n"), 0o600))
+
+	got, err := loadContractIDs([]string{"C-one", "C-two", "C-one"}, path, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"C-one", "C-two"}, got)
+}
+
 func TestLoadContractIDsRejectsUnreadableFile(t *testing.T) {
 	t.Parallel()
 

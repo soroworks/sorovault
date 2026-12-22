@@ -77,6 +77,32 @@ func TestInactiveSubscriptionsAreNotNotified(t *testing.T) {
 	assert.Empty(t, rec.all())
 }
 
+// TestGoneSubscriptionIsMarkedInactive proves a receiver that answers
+// 410 Gone is retired so later sweeps stop trying it.
+func TestGoneSubscriptionIsMarkedInactive(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	rec, url := newRecorder(t)
+	rec.status = http.StatusGone
+	f := newFixture(t)
+	id := contractID(t, 1)
+	f.register(t, id, "v1")
+
+	secret, err := f.db.Subscribe(ctx, "testnet", []string{id}, url)
+	require.NoError(t, err)
+
+	f.fake.Upgrade(id, moduleWith(t, "v2"))
+	f.clock.Advance(interval + time.Minute)
+	_, err = f.refresher(t).Sweep(ctx)
+	require.NoError(t, err)
+	assert.Len(t, rec.all(), 1, "410 is not retried")
+
+	sub, err := f.db.GetSubscription(ctx, secret)
+	require.NoError(t, err)
+	assert.False(t, sub.Active, "the gone subscription is marked inactive")
+}
+
 // TestSubscriptionDeliveryRetriesWithTheBody proves a receiver that fails
 // once is retried, and that the retry carries the payload: one request
 // cannot be sent twice, so each attempt must build its own.

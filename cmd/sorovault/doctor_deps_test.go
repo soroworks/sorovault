@@ -141,6 +141,7 @@ func TestNewDoctorDepsBuildsEveryDependency(t *testing.T) {
 	assert.NotNil(t, deps.Passphrase, "the RPC checks need a passphrase client")
 	assert.NotNil(t, deps.Close, "the doctor must be able to release its clients")
 	assert.Equal(t, stellar.NetworkTestnet, deps.ExpectPassphrase)
+	assert.Equal(t, config.DefaultRPCTimeout, deps.Timeout, "the doctor checks use RPC_TIMEOUT")
 
 	// The passphrase is read once and remembered: the reachability and
 	// passphrase checks share a single round trip.
