@@ -162,10 +162,12 @@ type functionSummary struct {
 }
 
 type eventListResponse struct {
-	ContractID string        `json:"contract_id"`
-	Network    string        `json:"network"`
-	WasmHash   string        `json:"wasm_hash"`
-	Events     []model.Event `json:"events"`
+	ContractID  string        `json:"contract_id"`
+	Network     string        `json:"network"`
+	WasmHash    string        `json:"wasm_hash,omitempty"`
+	InterfaceID string        `json:"interface_id,omitempty"`
+	Builtin     bool          `json:"builtin,omitempty"`
+	Events      []model.Event `json:"events"`
 }
 
 type versionsResponse struct {

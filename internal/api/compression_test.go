@@ -40,6 +40,20 @@ func TestCompressResponses(t *testing.T) {
 			wantEncoding: "gzip",
 		},
 		{
+			name:         "a large Atom feed is gzipped",
+			accept:       "gzip",
+			contentType:  "application/atom+xml; charset=utf-8",
+			body:         large,
+			wantEncoding: "gzip",
+		},
+		{
+			name:         "a large JSON Schema is gzipped",
+			accept:       "gzip",
+			contentType:  "application/schema+json",
+			body:         large,
+			wantEncoding: "gzip",
+		},
+		{
 			name:        "a client without Accept-Encoding gets the body as-is",
 			contentType: "application/json; charset=utf-8",
 			body:        large,
@@ -68,7 +82,9 @@ func TestCompressResponses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := compressResponses("application/json", "text/plain")(
+			// The list Routes uses, so these cases check what the API
+			// actually compresses.
+			handler := compressResponses(compressibleTypes...)(
 				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", tt.contentType)
 					_, _ = w.Write(tt.body)

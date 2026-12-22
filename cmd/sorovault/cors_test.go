@@ -5,11 +5,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/soroworks/sorovault/internal/attest"
 	"github.com/soroworks/sorovault/internal/config"
 	"github.com/soroworks/sorovault/internal/registry"
 	"github.com/soroworks/sorovault/internal/spec"
@@ -92,11 +94,62 @@ func TestCORSAllowlist(t *testing.T) {
 		assert.Contains(t, resp.Header.Get("Access-Control-Allow-Methods"), http.MethodPost)
 	})
 
+	t.Run("DELETE preflight", func(t *testing.T) {
+		resp := corsRequest(t, srv, http.MethodOptions, "/api/contracts",
+			"https://app.example.test", http.MethodDelete)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "https://app.example.test", resp.Header.Get("Access-Control-Allow-Origin"))
+		assert.Contains(t, resp.Header.Get("Access-Control-Allow-Methods"), http.MethodDelete)
+	})
+
+	t.Run("Authorization header preflight", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodOptions, "/api/contracts", nil)
+		req.Header.Set("Origin", "https://app.example.test")
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		req.Header.Set("Access-Control-Request-Headers", "Authorization")
+
+		resp := httptest.NewRecorder()
+		srv.Config.Handler.ServeHTTP(resp, req)
+
+		assert.Equal(t, http.StatusOK, resp.Code)
+		assert.Equal(t, "https://app.example.test", resp.Header().Get("Access-Control-Allow-Origin"))
+		assert.Contains(t, resp.Header().Get("Access-Control-Allow-Headers"), "Authorization")
+	})
+
 	t.Run("disallowed preflight", func(t *testing.T) {
 		resp := corsRequest(t, srv, http.MethodOptions, "/api/contracts",
 			"https://evil.example.test", http.MethodPost)
 		assert.Empty(t, resp.Header.Get("Access-Control-Allow-Origin"))
 	})
+}
+
+// TestCORSExposesVerificationHeaders proves a cross-origin script can read the
+// headers it needs to verify a signed response and correlate a request, not
+// only Retry-After.
+func TestCORSExposesVerificationHeaders(t *testing.T) {
+	t.Parallel()
+
+	srv := corsServer(t, []string{"https://app.example.test"})
+
+	resp := corsRequest(t, srv, http.MethodGet, "/api/contracts", "https://app.example.test", "")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	exposed := map[string]bool{}
+	for _, value := range resp.Header.Values("Access-Control-Expose-Headers") {
+		for _, name := range strings.Split(value, ",") {
+			exposed[strings.ToLower(strings.TrimSpace(name))] = true
+		}
+	}
+
+	for _, name := range []string{
+		"Retry-After",
+		"ETag",
+		attest.SignatureHeader,
+		attest.KeyIDHeader,
+		"X-Request-Id",
+	} {
+		assert.True(t, exposed[strings.ToLower(name)], "%s must be exposed to cross-origin scripts", name)
+	}
 }
 
 // TestCORSWildcardIsReadOnly proves "*" is not a blanket permission: GET is

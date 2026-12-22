@@ -395,8 +395,11 @@ func TestSweepBacksOffAndRetriesRateLimitedRefresh(t *testing.T) {
 func TestSweepStopsAfterRepeatedRateLimits(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	id := contractID(t, 1)
-	f.register(t, id, "hello")
+
+	for i := 1; i <= 3; i++ {
+		f.register(t, contractID(t, i), "hello")
+	}
+
 	f.clock.Advance(interval + time.Minute)
 
 	reg := &rateLimitRegistry{Registry: f.reg, remaining: 10}
@@ -414,8 +417,20 @@ func TestSweepStopsAfterRepeatedRateLimits(t *testing.T) {
 
 	sum, err := r.Sweep(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, refresher.Summary{Checked: 1, Failed: 1}, sum)
-	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, waits)
+
+	assert.Equal(t, refresher.Summary{
+		Checked: 1,
+		Failed:  1,
+		Skipped: 2,
+	}, sum)
+
+	assert.Equal(t, []time.Duration{
+		time.Second,
+		2 * time.Second,
+		4 * time.Second,
+		8 * time.Second,
+		16 * time.Second,
+	}, waits)
 }
 
 // TestSweepCountsAMissingContractApart proves a contract that has gone from

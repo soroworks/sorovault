@@ -130,7 +130,7 @@ func (s *Server) SetSigner(signer *attest.Signer, retired ...ed25519.PublicKey) 
 // Routes returns the API's routes, to be mounted under /api.
 func (s *Server) Routes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(compressResponses("application/json", "text/plain"))
+	r.Use(compressResponses(compressibleTypes...))
 
 	r.Get("/contracts", s.listContracts)
 	// POST /decode stays available in read-only mode: it answers with the
@@ -739,7 +739,7 @@ func (s *Server) getTypeScriptClient(w http.ResponseWriter, r *http.Request) {
 		Network:     stored.Network,
 		WasmHash:    stored.WasmHash,
 		Deprecation: s.clientDeprecation(r.Context(), network, contractID),
-		WithZod:     r.URL.Query().Get("zod") != "",
+		WithZod:     boolParam(r.URL.Query().Get("zod")),
 	})
 	if err != nil {
 		// The interface decoded, but cannot be expressed as TypeScript —
@@ -750,7 +750,7 @@ func (s *Server) getTypeScriptClient(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Query().Get("download") != "" {
+	if boolParam(r.URL.Query().Get("download")) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+contractID+`.client.ts"`)
 	}
 	_, _ = w.Write([]byte(source)) //nolint:gosec // generated TypeScript, served as text/plain with nosniff
@@ -791,7 +791,7 @@ func (s *Server) getGoClient(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Query().Get("download") != "" {
+	if boolParam(r.URL.Query().Get("download")) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+contractID+`.client.go"`)
 	}
 	_, _ = w.Write([]byte(source)) //nolint:gosec // generated Go, served as text/plain with nosniff
@@ -831,7 +831,7 @@ func (s *Server) getPythonClient(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Query().Get("download") != "" {
+	if boolParam(r.URL.Query().Get("download")) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+contractID+`.client.py"`)
 	}
 	_, _ = w.Write([]byte(source)) //nolint:gosec // generated Python, served as text/plain with nosniff
@@ -926,6 +926,16 @@ func etagMatches(header, etag string) bool {
 // headers cost more than they save. Health checks, small errors and tiny
 // listings stay plain.
 const minCompressBytes = 1024
+
+// compressibleTypes are the content types the API serves that gzip well:
+// JSON documents, generated clients as plain text, the Atom feed and the
+// function argument JSON Schemas.
+var compressibleTypes = []string{
+	"application/json",
+	"text/plain",
+	"application/atom+xml",
+	"application/schema+json",
+}
 
 // compressResponses gzips large responses of the listed content types when
 // the client accepts gzip.
@@ -1206,7 +1216,7 @@ func (s *Server) getContract(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The header has to be set before the body is written.
-	if r.URL.Query().Get("download") != "" {
+	if boolParam(r.URL.Query().Get("download")) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+ABIFilename(contractID, cacheHash)+`"`)
 	}
 
@@ -1468,11 +1478,20 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 		events = []model.Event{}
 	}
 
+	// A built-in interface has no WASM behind it, so its identifier is
+	// reported as interface_id, the way the function routes report it.
+	wasmHash, interfaceID := stored.WasmHash, ""
+	if stored.Interface.Builtin {
+		wasmHash = ""
+		interfaceID = stored.WasmHash
+	}
 	writeJSON(w, http.StatusOK, eventListResponse{
-		ContractID: stored.ContractID,
-		Network:    stored.Network,
-		WasmHash:   stored.WasmHash,
-		Events:     events,
+		ContractID:  stored.ContractID,
+		Network:     stored.Network,
+		WasmHash:    wasmHash,
+		InterfaceID: interfaceID,
+		Builtin:     stored.Interface.Builtin,
+		Events:      events,
 	})
 }
 
@@ -1711,6 +1730,7 @@ func (s *Server) subscribeContract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	req.ContractIDs = normalizeContractIDs(req.ContractIDs)
 	if err := validateSubscription(req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1727,7 +1747,7 @@ func (s *Server) subscribeContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, subscribeResponse{
+	writeJSON(w, http.StatusCreated, subscribeResponse{
 		ID:        secret,
 		Network:   net,
 		Contracts: len(req.ContractIDs),
@@ -1885,6 +1905,22 @@ func retryAfterSeconds(d time.Duration) int {
 
 // maxSubscriptionContracts bounds how many contracts one subscription covers.
 const maxSubscriptionContracts = 20
+
+// normalizeContractIDs trims each ID and drops duplicates while keeping the
+// first-seen order. An empty entry is kept so validation rejects it.
+func normalizeContractIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
 
 // validateSubscription checks a subscription request before anything is
 // stored: at least one well-formed contract ID, and an absolute HTTP(S)

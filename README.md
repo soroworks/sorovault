@@ -338,7 +338,7 @@ back out of what it became. `--json` prints the same rows for scripts.
 | `TLS_KEY_FILE` | — | PEM private key path; set with `TLS_CERT_FILE` (`--tls-key` overrides) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `LOG_FORMAT` | `text` | `text` for people, `json` for one parseable object per line |
-| `RPC_TIMEOUT` | `30s` | bound on a single contract fetch |
+| `RPC_TIMEOUT` | `30s` | bound on a single contract fetch and on each `doctor` check |
 | `REFRESH_INTERVAL` | `0` (off) | re-check registered contracts this often while serving; minimum `1m` |
 | `REFRESH_WEBHOOK_URL` | — | post a JSON message here whenever a refresh finds an upgraded contract |
 | `REFRESH_WEBHOOK_SECRET` | — | sign webhook payloads with HMAC-SHA256 |
@@ -1387,7 +1387,9 @@ zkvote.ts is stale; regenerate it and commit the result
 ```
 
 It exits non-zero when anything differs, so a CI job can fail politely with
-a reason instead of failing deep inside a call.
+a reason instead of failing deep inside a call. When the committed client
+carries a Zod schemas section, `check-client` detects it and asks for the
+Zod-enabled output, so the schema-carrying flavour is compared like for like.
 
 ### Packages
 

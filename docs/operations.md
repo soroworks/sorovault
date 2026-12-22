@@ -581,8 +581,8 @@ clients register contracts during a sweep. Each registration holds a module
 raises peak memory. When the budget is exhausted, a request waits two seconds
 and is then refused with **503** and `Retry-After: 2`.
 
-`RPC_TIMEOUT` (default `30s`) bounds one contract fetch in the CLI and one
-contract within a refresh sweep. It does not bound API requests: registration
+`RPC_TIMEOUT` (default `30s`) bounds one contract fetch in the CLI, one
+contract within a refresh sweep, and each `sorovault doctor` check. It does not bound API requests: registration
 and refresh over HTTP are bounded by the server's 60-second request timeout.
 Keep
 `RPC_TIMEOUT` comfortably below `REFRESH_INTERVAL`; a hung RPC call holds the

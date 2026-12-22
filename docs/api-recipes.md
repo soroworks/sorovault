@@ -65,6 +65,16 @@ A second call returns the same contract with `"created": false` and
 it was stored, `changed` is `true` and `previous_wasm_hash` names the old
 version.
 
+To print only those two flags, pipe the response through `jq`. Repeating the
+registration above prints:
+
+```console
+$ curl -sS -X POST "$BASE/api/contracts" \
+    -H 'content-type: application/json' \
+    -d "{\"contract_id\":\"$CONTRACT\"}" | jq -c '{created, changed}'
+{"created":false,"changed":false}
+```
+
 `contract_id` must be a 56-character strkey contract address (`C…`). The body
 must be a single JSON object and unknown fields are rejected.
 
@@ -109,6 +119,19 @@ $ curl -sS -X POST "$BASE/api/contracts:batch" \
 
 `status` is `created`, `unchanged`, `changed` or `error`. The request itself is
 **200** even when individual contracts fail; read the per-contract `code`.
+
+To list one line per contract, print each `status` and `contract_id` with `jq`.
+Run after the first batch, the registered contract is `unchanged` and the
+other still fails:
+
+```console
+$ curl -sS -X POST "$BASE/api/contracts:batch" \
+    -H 'content-type: application/json' \
+    -d '{"contract_ids":["CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN","CDZZZPYQALFRBQAZD5KCW2SZK4ZF455PJVD7H53AGHXTWAJO4BYVPP2V"]}' \
+    | jq -r '.results[] | "\(.status) \(.contract_id)"'
+unchanged CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN
+error CDZZZPYQALFRBQAZD5KCW2SZK4ZF455PJVD7H53AGHXTWAJO4BYVPP2V
+```
 
 ## 4. Search by name, function or type
 
@@ -155,6 +178,14 @@ $ curl -sS "$BASE/api/contracts?function=vote&function=has_voted&network=testnet
 The same filter with `?type=Proposal` matches a user-defined struct, union, enum
 or error enum named exactly `Proposal`. Filters combine with `?q=` and
 `?network=`; all conditions must match.
+
+To print each match with the symbols that matched, use `jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts?q=vote&network=testnet&limit=2" \
+    | jq -r '.contracts[] | "\(.contract_id) \(.matches | join(","))"'
+CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN VoteParams,Voted,get_total_votes,get_vote_params,has_voted,vote
+```
 
 ## 5. Fetch a contract's decoded interface
 
@@ -268,6 +299,18 @@ $ curl -sS "$BASE/api/contracts/$CONTRACT/functions?network=testnet"
 
 The order is the order the functions appear in the contract's spec. Pass
 `?wasm_hash=` to list an older version's functions.
+
+To keep only the functions whose names start with `get_`, filter the signatures
+with `jq`:
+
+```console
+$ curl -sS "$BASE/api/contracts/$CONTRACT/functions?network=testnet" \
+    | jq -r '.functions[].signature | select(startswith("fn get_"))'
+fn get_proposal(index: u32) -> Result<Proposal, Error>
+fn get_total_votes() -> u64
+fn get_vote_params() -> Result<VoteParams, Error>
+fn get_proposal_count() -> u32
+```
 
 ## 8. Fetch one function in detail
 
@@ -438,7 +481,7 @@ $ curl -sS "$BASE/api/upgrades.atom?network=testnet&limit=5"
   <author><name>SoroVault</name></author>
   <link rel="self" href="/api/upgrades.atom?limit=5&amp;network=testnet" type="application/atom+xml"/>
   <entry>
-    <id>urn:sorovault:upgrade:testnet:CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN:0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7</id>
+    <id>urn:sorovault:upgrade:testnet:CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN:0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7:2026-09-01T10:02:00Z</id>
     <title>CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN upgraded on testnet</title>
     <updated>2026-09-01T10:02:00Z</updated>
     <link rel="alternate" href="/api/contracts/CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN?network=testnet" type="application/json"/>

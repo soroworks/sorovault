@@ -45,7 +45,7 @@ func TestPrintInterface(t *testing.T) {
 		"  fn transfer(from: Address, amount: i128) -> bool\n\n"+
 		"types:\n"+
 		"  struct Balance (2 fields)\n"+
-		"  enum   DataKey (3 cases)\n"+
+		"  union  DataKey (3 cases)\n"+
 		"  enum   Status (2 cases, u32)\n"+
 		"  error  Error (1 cases)\n\n"+
 		"events:\n"+
