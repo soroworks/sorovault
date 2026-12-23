@@ -122,6 +122,19 @@ func TestDecodeFormatTS(t *testing.T) {
 	assert.Contains(t, source, fmt.Sprintf("export const wasmHash = %q", zkvoteHash),
 		"the client must name the hash of the bytes it was generated from")
 	assert.Contains(t, source, "has_voted", "the client must declare the fixture's functions")
+	assert.NotContains(t, source, `from "zod"`, "no schemas are generated unless zod is asked for")
+}
+
+// TestDecodeFormatTSHonoursZod proves ?zod on the decode route reaches the
+// TypeScript generator, the way it does on the contract client route.
+func TestDecodeFormatTSHonoursZod(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	resp, raw := postRaw(t, h, "/api/decode?format=ts&zod=1", "application/wasm", decodeFixture(t))
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	assert.Contains(t, string(raw), `import { z } from "zod"`,
+		"zod=1 must make the generated client import zod")
 }
 
 // TestDecodeRejectsOversizedBody pins the documented limit: one byte more

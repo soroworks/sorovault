@@ -315,7 +315,8 @@ func runStoreSuite(t *testing.T, newStore factory) {
 		snap, err := s.Export(ctx)
 		require.NoError(t, err)
 		other := newStore(t)
-		require.NoError(t, other.Import(ctx, snap, false))
+		_, importErr := other.Import(ctx, snap, false)
+		require.NoError(t, importErr)
 		importedA, err := other.GetContract(ctx, "testnet", idA)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"amm", "dex"}, importedA.Tags)
@@ -513,7 +514,8 @@ func runStoreSuite(t *testing.T, newStore factory) {
 
 		// A fresh store restores the whole mark.
 		other := newStore(t)
-		require.NoError(t, other.Import(ctx, before, false))
+		_, importErr := other.Import(ctx, before, false)
+		require.NoError(t, importErr)
 		got, err := other.GetContract(ctx, "testnet", idB)
 		require.NoError(t, err)
 		require.NotNil(t, got.DeprecatedSince)
@@ -1315,7 +1317,8 @@ func runStoreSuite(t *testing.T, newStore factory) {
 		require.NoError(t, err)
 
 		dst := newStore(t)
-		require.NoError(t, dst.Import(ctx, snapshot, false))
+		_, importErr := dst.Import(ctx, snapshot, false)
+		require.NoError(t, importErr)
 		got := mustContract(t, dst, idA)
 		assert.Equal(t, "GCREATOR", got.Creator)
 		assert.Equal(t, uint32(77), got.CreatedLedger)
@@ -1533,7 +1536,10 @@ func runStoreSuite(t *testing.T, newStore factory) {
 		require.NoError(t, err)
 		require.Zero(t, empty.Total)
 
-		require.NoError(t, s.Import(ctx, before, false))
+		sum, err := s.Import(ctx, before, false)
+		require.NoError(t, err)
+		assert.Equal(t, 2, sum.Added, "an empty registry receives every contract")
+		assert.Zero(t, sum.Skipped)
 
 		after, err := s.Export(ctx)
 		require.NoError(t, err)
@@ -1562,9 +1568,13 @@ func runStoreSuite(t *testing.T, newStore factory) {
 		}
 		require.NoError(t, s.Save(ctx, contract(idA, "testnet", "h1"), iface("existing")))
 
-		assert.ErrorIs(t, s.Import(ctx, snapshot, false), store.ErrRegistryNotEmpty)
+		_, err = s.Import(ctx, snapshot, false)
+		assert.ErrorIs(t, err, store.ErrRegistryNotEmpty)
 
-		require.NoError(t, s.Import(ctx, snapshot, true))
+		sum, err := s.Import(ctx, snapshot, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, sum.Added, "the missing contract is added")
+		assert.Equal(t, 1, sum.Skipped, "the contract already present is skipped")
 		got, err := s.GetSpec(ctx, "testnet", idA, "h1")
 		require.NoError(t, err)
 		assert.Equal(t, "existing", got.Interface.Functions[0].Name,
@@ -1577,7 +1587,7 @@ func runStoreSuite(t *testing.T, newStore factory) {
 
 	t.Run("import rejects an unsupported snapshot version", func(t *testing.T) {
 		s := newStore(t)
-		err := s.Import(context.Background(), &store.Snapshot{Version: store.SnapshotVersion + 1}, false)
+		_, err := s.Import(context.Background(), &store.Snapshot{Version: store.SnapshotVersion + 1}, false)
 		assert.ErrorContains(t, err, "unsupported snapshot version")
 	})
 

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,10 @@ import (
 // and compares the two in constant time; a mismatch means the payload was
 // tampered with, or was not sent by SoroVault at all.
 const SignatureHeader = "X-SoroVault-Signature"
+
+// errWebhookGone reports a receiver that answered 410 Gone. The subscription
+// that owns the URL is marked inactive instead of being retried forever.
+var errWebhookGone = errors.New("refresher: webhook endpoint is gone")
 
 // DefaultWebhookTimeout bounds one delivery.
 //
@@ -180,8 +185,9 @@ func Sign(secret string, body []byte) string {
 }
 
 // deliverWebhook posts a change payload to a URL, optionally signing it with
-// the given secret. It returns an error if the delivery fails (all retries
-// exhausted).
+// the given secret. It retries transport errors, 429 and 5xx up to three
+// attempts in all, and returns an error if the delivery fails: on the first
+// other non-2xx response, or once the attempts are used up.
 func deliverWebhook(ctx context.Context, url string, secret string, change Change, now func() time.Time, log *slog.Logger, client *http.Client, timeout time.Duration) error {
 	if change.ChangedAt.IsZero() {
 		change.ChangedAt = now().UTC()
@@ -198,7 +204,7 @@ func deliverWebhook(ctx context.Context, url string, secret string, change Chang
 	}
 	clientWithTimeout := client
 	if clientWithTimeout == nil {
-		clientWithTimeout = &http.Client{Timeout: timeoutFn}
+		clientWithTimeout = newGuardedWebhookClient(timeoutFn)
 	}
 
 	var lastErr error
@@ -228,15 +234,34 @@ func deliverWebhook(ctx context.Context, url string, secret string, change Chang
 				"contract_id", change.ContractID, "status", resp.StatusCode)
 			return nil
 		}
+		if resp.StatusCode == http.StatusGone {
+			return fmt.Errorf("%w: refresher: webhook returned %s", errWebhookGone, resp.Status)
+		}
 		lastErr = fmt.Errorf("refresher: webhook returned %s", resp.Status)
-		// Short backoff before retry
-		select {
-		case <-time.After(200 * time.Millisecond):
-		case <-ctx.Done():
-			return ctx.Err()
+		// A 4xx other than 429 is the receiver rejecting this request (a bad
+		// URL, a failed signature check, auth): sending the same body again
+		// cannot change the answer, so give up now instead of retrying.
+		if !retryableStatus(resp.StatusCode) {
+			return lastErr
+		}
+		if attempt < 2 {
+			// Short backoff before the next attempt; the last attempt
+			// returns at once so the sweep is not held up for nothing.
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
 	}
 	return lastErr
+}
+
+// retryableStatus reports whether a webhook response is worth another
+// attempt: a server error, or 429 asking the sender to slow down. Every other
+// non-2xx status is the receiver's final answer to this request.
+func retryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code >= 500
 }
 
 // interfaceURL is where the new interface of a contract can be read.

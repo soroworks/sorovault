@@ -560,24 +560,24 @@ func (s *SQLite) Export(ctx context.Context) (*Snapshot, error) {
 }
 
 // Import loads a snapshot in one transaction, preserving every timestamp.
-func (s *SQLite) Import(ctx context.Context, snapshot *Snapshot, merge bool) error {
+func (s *SQLite) Import(ctx context.Context, snapshot *Snapshot, merge bool) (ImportSummary, error) {
 	if err := validateSnapshot(snapshot); err != nil {
-		return err
+		return ImportSummary{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin import: %w", err)
+		return ImportSummary{}, fmt.Errorf("store: begin import: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once the tx is committed
 
 	if !merge {
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM contracts`).Scan(&count); err != nil {
-			return fmt.Errorf("store: checking registry is empty: %w", err)
+			return ImportSummary{}, fmt.Errorf("store: checking registry is empty: %w", err)
 		}
 		if count > 0 {
-			return ErrRegistryNotEmpty
+			return ImportSummary{}, ErrRegistryNotEmpty
 		}
 	}
 
@@ -596,42 +596,53 @@ func (s *SQLite) Import(ctx context.Context, snapshot *Snapshot, merge bool) err
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (network, contract_id, wasm_hash) DO NOTHING`
 
+	var sum ImportSummary
 	for _, cs := range snapshot.Contracts {
 		c := cs.Contract
 		implementsJSON, err := encodeStringSlice(c.Implements)
 		if err != nil {
-			return err
+			return ImportSummary{}, err
 		}
 		tagsJSON, err := encodeStringSlice(c.Tags)
 		if err != nil {
-			return err
+			return ImportSummary{}, err
 		}
-		if _, err := tx.ExecContext(ctx, insertContract,
+		result, err := tx.ExecContext(ctx, insertContract,
 			c.Network, c.ContractID, c.CurrentWasmHash, c.Name, c.SourceURL, c.SourceCommit,
 			formatSQLiteTime(c.FirstSeen), formatSQLiteTime(c.LastRefreshed), formatOptionalSQLiteTime(c.MissingSince),
 			implementsJSON, tagsJSON, formatOptionalSQLiteTime(c.DeprecatedSince), c.Successor, c.DeprecationNote,
-			c.Creator, int64(c.CreatedLedger), c.VerifiedBy, formatOptionalSQLiteTime(c.VerifiedAt), c.VerifiedWasmHash); err != nil {
-			return fmt.Errorf("store: importing contract %s: %w", c.ContractID, err)
+			c.Creator, int64(c.CreatedLedger), c.VerifiedBy, formatOptionalSQLiteTime(c.VerifiedAt), c.VerifiedWasmHash)
+		if err != nil {
+			return ImportSummary{}, fmt.Errorf("store: importing contract %s: %w", c.ContractID, err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return ImportSummary{}, fmt.Errorf("store: counting imported contract %s: %w", c.ContractID, err)
+		}
+		if affected > 0 {
+			sum.Added++
+		} else {
+			sum.Skipped++
 		}
 
 		for _, version := range cs.Versions {
 			body, err := json.Marshal(version.Interface)
 			if err != nil {
-				return fmt.Errorf("store: encoding imported spec for %s: %w", c.ContractID, err)
+				return ImportSummary{}, fmt.Errorf("store: encoding imported spec for %s: %w", c.ContractID, err)
 			}
 			if _, err := tx.ExecContext(ctx, insertSpec,
 				c.Network, c.ContractID, version.WasmHash, string(body),
 				joinSymbols(version.Interface), joinDocs(version.Interface),
 				formatSQLiteTime(version.DecodedAt)); err != nil {
-				return fmt.Errorf("store: importing spec for %s: %w", c.ContractID, err)
+				return ImportSummary{}, fmt.Errorf("store: importing spec for %s: %w", c.ContractID, err)
 			}
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit import: %w", err)
+		return ImportSummary{}, fmt.Errorf("store: commit import: %w", err)
 	}
-	return nil
+	return sum, nil
 }
 
 // ListContracts returns a filtered, paged listing ordered by search rank and

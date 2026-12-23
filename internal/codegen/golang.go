@@ -258,6 +258,19 @@ func (g *goGen) writeHead(src Source) {
 			fmt.Fprintf(w, "// Built with soroban-sdk %s\n", oneLine(v))
 		}
 	}
+	if d := src.Deprecation; d != nil {
+		fmt.Fprintf(w, "//\n// Deprecated: since %s\n", d.Since)
+		var line []string
+		if d.Note != "" {
+			line = append(line, oneLine(d.Note))
+		}
+		if d.Successor != "" {
+			line = append(line, "Use contract "+d.Successor+" instead.")
+		}
+		if len(line) > 0 {
+			fmt.Fprintf(w, "// %s\n", strings.Join(line, " "))
+		}
+	}
 	w.WriteString("//\n// Requires github.com/stellar/go-stellar-sdk.\n")
 	fmt.Fprintf(w, "//\n// Package %s is a typed client for the contract's functions.\n", g.pkg)
 	fmt.Fprintf(w, "\npackage %s\n", g.pkg)

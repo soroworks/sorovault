@@ -49,7 +49,7 @@ func (r *Refresher) FollowEvents(ctx context.Context) {
 		case err != nil && ctx.Err() == nil:
 			// One line per outage, not one per tick.
 			if !failing {
-				r.log.WarnContext(ctx, "following upgrade events failed")
+				r.log.WarnContext(ctx, "following upgrade events failed", "error", err.Error())
 			}
 			failing = true
 		case err == nil:

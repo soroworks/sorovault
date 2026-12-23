@@ -116,7 +116,12 @@ func TestUpdateContractSourceRejectsInvalidLinks(t *testing.T) {
 			h := newSourceUpdateHarness(t)
 
 			resp, raw := h.do(t, http.MethodPut, "/api/contracts/"+idA+"/source", tt.body)
-			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, string(raw))
+			want := http.StatusBadRequest
+			if tt.body == overlong {
+				// Past the 64 KiB body limit: refused for its size (#666).
+				want = http.StatusRequestEntityTooLarge
+			}
+			assert.Equal(t, want, resp.StatusCode, string(raw))
 			assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
 			assert.NotEmpty(t, h.decode(t, raw)["error"])
 

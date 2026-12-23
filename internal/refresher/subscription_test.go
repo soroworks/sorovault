@@ -39,7 +39,7 @@ func TestSweepDeliversToSubscriptions(t *testing.T) {
 	f.fake.Upgrade(id, moduleWith(t, "v2"))
 	f.clock.Advance(interval + time.Minute)
 
-	sum, err := f.refresher(t).Sweep(ctx)
+	sum, err := f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, sum.Changed)
 
@@ -72,9 +72,35 @@ func TestInactiveSubscriptionsAreNotNotified(t *testing.T) {
 	f.fake.Upgrade(id, moduleWith(t, "v2"))
 	f.clock.Advance(interval + time.Minute)
 
-	_, err = f.refresher(t).Sweep(ctx)
+	_, err = f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, rec.all())
+}
+
+// TestGoneSubscriptionIsMarkedInactive proves a receiver that answers
+// 410 Gone is retired so later sweeps stop trying it.
+func TestGoneSubscriptionIsMarkedInactive(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	rec, url := newRecorder(t)
+	rec.status = http.StatusGone
+	f := newFixture(t)
+	id := contractID(t, 1)
+	f.register(t, id, "v1")
+
+	secret, err := f.db.Subscribe(ctx, "testnet", []string{id}, url)
+	require.NoError(t, err)
+
+	f.fake.Upgrade(id, moduleWith(t, "v2"))
+	f.clock.Advance(interval + time.Minute)
+	_, err = f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
+	require.NoError(t, err)
+	assert.Len(t, rec.all(), 1, "410 is not retried")
+
+	sub, err := f.db.GetSubscription(ctx, secret)
+	require.NoError(t, err)
+	assert.False(t, sub.Active, "the gone subscription is marked inactive")
 }
 
 // TestSubscriptionDeliveryRetriesWithTheBody proves a receiver that fails
@@ -105,7 +131,7 @@ func TestSubscriptionDeliveryRetriesWithTheBody(t *testing.T) {
 
 	f.fake.Upgrade(id, moduleWith(t, "v2"))
 	f.clock.Advance(interval + time.Minute)
-	_, err = f.refresher(t).Sweep(ctx)
+	_, err = f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
 	require.NoError(t, err)
 
 	mu.Lock()
@@ -113,4 +139,48 @@ func TestSubscriptionDeliveryRetriesWithTheBody(t *testing.T) {
 	require.Len(t, bodies, 2, "a 502 is retried once and the retry succeeds")
 	assert.NotEmpty(t, bodies[1], "the retry carries the payload")
 	assert.Equal(t, bodies[0], bodies[1])
+}
+
+// TestSubscriptionDeliveryRetriesOnlyWhatCanSucceed proves a receiver's
+// final answer is taken at its word: a 4xx other than 429 is not retried,
+// while 429 and 5xx are retried up to three attempts.
+func TestSubscriptionDeliveryRetriesOnlyWhatCanSucceed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		status       int
+		wantAttempts int
+	}{
+		{http.StatusBadRequest, 1},
+		{http.StatusUnauthorized, 1},
+		{http.StatusForbidden, 1},
+		{http.StatusNotFound, 1},
+		{http.StatusGone, 1},
+		{http.StatusUnprocessableEntity, 1},
+		{http.StatusTooManyRequests, 3},
+		{http.StatusInternalServerError, 3},
+		{http.StatusServiceUnavailable, 3},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+
+			rec, url := newRecorder(t)
+			rec.status = tt.status
+			f := newFixture(t)
+			id := contractID(t, 1)
+			f.register(t, id, "v1")
+			_, err := f.db.Subscribe(ctx, "testnet", []string{id}, url)
+			require.NoError(t, err)
+
+			f.fake.Upgrade(id, moduleWith(t, "v2"))
+			f.clock.Advance(interval + time.Minute)
+			sum, err := f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
+			require.NoError(t, err, "a failed delivery must not fail the sweep")
+			assert.Equal(t, 1, sum.Changed)
+
+			assert.Len(t, rec.all(), tt.wantAttempts)
+		})
+	}
 }

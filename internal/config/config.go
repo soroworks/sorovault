@@ -117,8 +117,8 @@ type Config struct {
 	// "*" allows every origin for read-only requests only. Empty disables
 	// CORS headers, as the server has always behaved.
 	CORSOrigins []string
-	// RateLimitPerMinute bounds API request tokens per client per minute.
-	// Batch registration uses one token per contract.
+	// RateLimitPerMinute bounds expensive API requests per client. Batch
+	// registration consumes one token per contract; zero disables the limit.
 	RateLimitPerMinute int
 	// RateLimitBurst is how many tokens may be used at once.
 	RateLimitBurst int
@@ -324,6 +324,36 @@ func Load() (*Config, error) {
 	return LoadWith("")
 }
 
+// NetworkSettings is the part of the configuration a command needs to ask
+// the configured RPC endpoint which network it serves.
+type NetworkSettings struct {
+	// RPCURL is the Stellar RPC endpoint to ask.
+	RPCURL string
+	// NetworkPassphrase is the network the operator expects the endpoint
+	// to serve.
+	NetworkPassphrase string
+}
+
+// LoadNetwork resolves RPC_URL and NETWORK_PASSPHRASE over the same layered
+// source as LoadWith — the config file when configPath names one, then the
+// environment — without requiring DATABASE_URL. Commands that only need the
+// network, such as "claim sign", use it so they do not need a database.
+func LoadNetwork(configPath string) (NetworkSettings, error) {
+	src := &source{}
+	if configPath != "" {
+		file, err := loadConfigFile(configPath)
+		if err != nil {
+			return NetworkSettings{}, err
+		}
+		src.file = file
+	}
+
+	return NetworkSettings{
+		RPCURL:            envOr(src, "RPC_URL", DefaultRPCURL),
+		NetworkPassphrase: envOr(src, "NETWORK_PASSPHRASE", DefaultNetworkPassphrase),
+	}, nil
+}
+
 // LoadWith loads configuration the way Load does, layered: when configPath
 // names a YAML file, its values are the base layer and the environment
 // overrides them key by key. An empty path is Load exactly.
@@ -411,8 +441,10 @@ func LoadWith(configPath string) (*Config, error) {
 		return nil, err
 	}
 
+	// Zero is allowed: it turns the limiter off, matching SetRateLimit's
+	// treatment of PerMinute <= 0.
 	cfg.RateLimitPerMinute, err = envIntDefault(src, "RATE_LIMIT_PER_MINUTE",
-		DefaultRateLimitPerMinute, 1, 100000)
+		DefaultRateLimitPerMinute, 0, 100000)
 	if err != nil {
 		return nil, err
 	}
@@ -759,8 +791,9 @@ func envOr(src *source, key, fallback string) string {
 //
 // An unset or empty variable yields zero, which means "not configured". A
 // value that is not a whole number, or that falls outside the accepted
-// range, is an error: a limit of zero registrations would stop the registry
-// working, and one of thousands would not be a limit.
+// range, is an error: a limit of thousands would not be a limit, and a
+// negative one is never meaningful. Callers that accept zero as "off" pass
+// min 0 and check the range themselves.
 func envInt(src *source, name string, min, max int) (int, error) {
 	raw := strings.TrimSpace(src.Getenv(name))
 	if raw == "" {

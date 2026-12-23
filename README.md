@@ -349,7 +349,7 @@ back out of what it became. `--json` prints the same rows for scripts.
 | `TLS_KEY_FILE` | — | PEM private key path; set with `TLS_CERT_FILE` (`--tls-key` overrides) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `LOG_FORMAT` | `text` | `text` for people, `json` for one parseable object per line |
-| `RPC_TIMEOUT` | `30s` | bound on a single contract fetch |
+| `RPC_TIMEOUT` | `30s` | bound on a single contract fetch and on each `doctor` check |
 | `REFRESH_INTERVAL` | `0` (off) | re-check registered contracts this often while serving; minimum `1m` |
 | `REFRESH_WEBHOOK_URL` | — | post a JSON message here whenever a refresh finds an upgraded contract |
 | `REFRESH_WEBHOOK_SECRET` | — | sign webhook payloads with HMAC-SHA256 |
@@ -357,8 +357,8 @@ back out of what it became. `--json` prints the same rows for scripts.
 | `REFRESH_EVENTS_INTERVAL` | `10s` | how often new upgrade events are read; minimum `2s` |
 | `SIGNING_KEY` | — | sign interface responses with this Ed25519 key (base64 32-byte seed; or `SIGNING_KEY_FILE`). `sorovault keygen` makes one |
 | `SIGNING_RETIRED_KEYS` | — | comma-separated base64 public keys of earlier signing keys, kept at `GET /api/keys` so old signatures stay verifiable |
-| `RATE_LIMIT_PER_MINUTE` | `30` | request tokens per client per minute; batch registration uses one token per contract |
-| `RATE_LIMIT_BURST` | `10` | how many tokens may be used at once |
+| `RATE_LIMIT_PER_MINUTE` | `30` | expensive API requests allowed per client per minute; batch registration uses one token per contract; `0` disables the limit |
+| `RATE_LIMIT_BURST` | `10` | how many request tokens may be used at once |
 | `TRUST_X_FORWARDED_FOR` | `false` | use the first `X-Forwarded-For` address as the client; only behind a trusted proxy |
 | `CORS_ORIGINS` | — | comma-separated exact browser origins, or `*` for read-only routes only |
 | `READ_ONLY` | `false` | refuse every write endpoint with 405; reads and automatic refreshes stay on (`--read-only` overrides) |
@@ -1400,7 +1400,9 @@ zkvote.ts is stale; regenerate it and commit the result
 ```
 
 It exits non-zero when anything differs, so a CI job can fail politely with
-a reason instead of failing deep inside a call.
+a reason instead of failing deep inside a call. When the committed client
+carries a Zod schemas section, `check-client` detects it and asks for the
+Zod-enabled output, so the schema-carrying flavour is compared like for like.
 
 ### Packages
 
@@ -1458,8 +1460,9 @@ before it is ever deployed — a doc comment that should have rendered, a type
 that should have changed — `POST /api/decode` with the file as the request
 body (raw or as a `multipart/form-data` file) answers with the ABI JSON and
 stores nothing; `?format=ts` returns the generated TypeScript client
-instead. The body is limited to 512 KiB, four times the 128 KiB the network
-allows as contract code.
+instead, and `?format=ts&zod=1` appends Zod schemas the same way
+`client.ts?zod=1` does. The body is limited to 512 KiB, four times the
+128 KiB the network allows as contract code.
 
 Attach a contract repository URL and an optional 40- or 64-character commit
 hash with `PUT /api/contracts/{id}/source`; the browse page displays the

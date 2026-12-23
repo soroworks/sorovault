@@ -592,7 +592,10 @@ func TestValidateContractID(t *testing.T) {
 	require.NoError(t, stellar.ValidateContractID(testContractID))
 
 	for _, bad := range []string{"", "C", "nope", "GCHPJMNH7WWIHX7CY5CKWR3I35A5DK4X6IU7CJSFUDHTBEWWMI6VEHFJ"} {
-		assert.Error(t, stellar.ValidateContractID(bad), "expected %q to be rejected", bad)
+		err := stellar.ValidateContractID(bad)
+		assert.Error(t, err, "expected %q to be rejected", bad)
+		assert.ErrorIs(t, err, stellar.ErrInvalidContractID,
+			"callers match the reason without reading the message text")
 	}
 }
 
