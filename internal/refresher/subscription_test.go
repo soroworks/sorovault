@@ -176,7 +176,7 @@ func TestSubscriptionDeliveryRetriesOnlyWhatCanSucceed(t *testing.T) {
 
 			f.fake.Upgrade(id, moduleWith(t, "v2"))
 			f.clock.Advance(interval + time.Minute)
-			sum, err := f.refresher(t).Sweep(ctx)
+			sum, err := f.refresherWithSubscriptionClient(t, &http.Client{Timeout: refresher.DefaultWebhookTimeout}).Sweep(ctx)
 			require.NoError(t, err, "a failed delivery must not fail the sweep")
 			assert.Equal(t, 1, sum.Changed)
 
