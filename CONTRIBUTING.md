@@ -50,6 +50,7 @@ $ make check
 
 Or run the checks individually:
 
+
 ```console
 $ make lint        # go vet + gofmt check
 $ make test-all    # tests, including the Postgres store suite
