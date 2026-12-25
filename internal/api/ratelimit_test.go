@@ -145,3 +145,53 @@ func TestRateLimitOnlyTrustsForwardedForWhenConfigured(t *testing.T) {
 		assert.NotEqual(t, http.StatusTooManyRequests, resp.StatusCode, string(raw))
 	})
 }
+
+func TestSetRateLimitEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	enabled := api.RateLimitOptions{PerMinute: 1, Burst: 1}
+
+	tests := []struct {
+		name string
+		// opts are applied in order, all before the routes are mounted.
+		opts []api.RateLimitOptions
+		// wantSecond is the status of a second back-to-back request. The
+		// route answers 404 for an unregistered contract when let through.
+		wantSecond int
+	}{
+		{
+			name:       "negative PerMinute disables the limit",
+			opts:       []api.RateLimitOptions{{PerMinute: -1, Burst: 1}},
+			wantSecond: http.StatusNotFound,
+		},
+		{
+			name:       "zero PerMinute clears an earlier limit",
+			opts:       []api.RateLimitOptions{enabled, {PerMinute: 0, Burst: 5}},
+			wantSecond: http.StatusNotFound,
+		},
+		{
+			name:       "negative Burst is raised to one",
+			opts:       []api.RateLimitOptions{{PerMinute: 1, Burst: -1}},
+			wantSecond: http.StatusTooManyRequests,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarnessWithConfigure(t, func(s *api.Server) {
+				for _, opts := range tt.opts {
+					s.SetRateLimit(opts)
+				}
+			})
+			path := "/api/contracts/" + idA + "/refresh"
+
+			resp, raw := h.do(t, http.MethodPost, path, "")
+			require.Equal(t, http.StatusNotFound, resp.StatusCode, string(raw))
+
+			resp, raw = h.do(t, http.MethodPost, path, "")
+			assert.Equal(t, tt.wantSecond, resp.StatusCode, string(raw))
+		})
+	}
+}

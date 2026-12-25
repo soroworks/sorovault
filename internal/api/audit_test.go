@@ -79,3 +79,33 @@ func TestAuditLogRecordsWritesAndEnforcesAuth(t *testing.T) {
 	require.Len(t, pagedEntries, 1)
 	assert.Equal(t, "refresh", pagedEntries[0].(map[string]any)["action"])
 }
+
+func TestAuditLogRecordsRenameAndTags(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.fake.Deploy(idA, moduleWith(t, "balance"))
+
+	resp, raw := h.do(t, http.MethodPost, "/api/contracts",
+		`{"contract_id":"`+idA+`","name":"Old"}`)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(raw))
+
+	resp, raw = h.do(t, http.MethodPatch, "/api/contracts/"+idA, `{"name":"New"}`)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+
+	resp, raw = h.do(t, http.MethodPut, "/api/contracts/"+idA+"/tags", `{"tags":["dex"]}`)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+
+	resp, raw = h.do(t, http.MethodGet, "/api/audit", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+
+	got := h.decode(t, raw)
+	assert.Equal(t, float64(3), got["total"])
+	entries := got["entries"].([]any)
+	require.Len(t, entries, 3)
+
+	assert.Equal(t, "update_tags", entries[0].(map[string]any)["action"])
+	assert.Equal(t, idA, entries[0].(map[string]any)["contract_id"])
+	assert.Equal(t, "rename", entries[1].(map[string]any)["action"])
+	assert.Equal(t, "register", entries[2].(map[string]any)["action"])
+}

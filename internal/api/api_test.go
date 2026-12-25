@@ -1460,15 +1460,17 @@ func registerZKVote(t *testing.T, h *harness) []byte {
 	return module
 }
 
-// immutableCache is the Cache-Control a response pinned by ?wasm_hash= must
-// carry: a year, and never revalidated while it lasts.
-const immutableCache = "public, max-age=31536000, immutable"
+// noCache is the Cache-Control every contract response carries: the body
+// holds mutable fields — name, tags, source, deprecation data, whether it is
+// current — so a cache must always revalidate before reusing it, even when
+// ?wasm_hash= pins a version.
+const noCache = "no-cache"
 
-// TestVersionedResponsesAreImmutable covers the half of #12 that can never
-// change: an interface selected by ?wasm_hash= names a version, and a
-// version is fixed by the SHA-256 of its module, so a client may hold the
-// answer for a year without asking again.
-func TestVersionedResponsesAreImmutable(t *testing.T) {
+// TestVersionedResponsesRevalidate covers the half of #12 that #656 changed:
+// even when ?wasm_hash= pins a version, the response holds mutable fields,
+// so it must not be marked immutable. The client revalidates with the ETag,
+// and a 304 still spares the transfer.
+func TestVersionedResponsesRevalidate(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -1480,14 +1482,14 @@ func TestVersionedResponsesAreImmutable(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
 	etag := resp.Header.Get("ETag")
 	require.NotEmpty(t, etag, "a cacheable response must carry an ETag")
-	assert.Equal(t, immutableCache, resp.Header.Get("Cache-Control"))
+	assert.Equal(t, noCache, resp.Header.Get("Cache-Control"))
 
 	t.Run("a matching If-None-Match is a 304 with no body", func(t *testing.T) {
 		resp, raw := h.doWith(t, http.MethodGet, pinned, "", "If-None-Match", etag)
 		assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 		assert.Empty(t, raw, "304 must not resend the interface")
 		assert.Equal(t, etag, resp.Header.Get("ETag"), "304 restates the tag it honoured")
-		assert.Equal(t, immutableCache, resp.Header.Get("Cache-Control"))
+		assert.Equal(t, noCache, resp.Header.Get("Cache-Control"))
 	})
 
 	t.Run("If-None-Match compares weakly and accepts a list", func(t *testing.T) {
@@ -1513,7 +1515,7 @@ func TestVersionedResponsesAreImmutable(t *testing.T) {
 			resp, raw := h.do(t, http.MethodGet, path, "")
 			require.Equal(t, http.StatusOK, resp.StatusCode, "%s: %s", path, raw)
 			assert.NotEmpty(t, resp.Header.Get("ETag"), path)
-			assert.Equal(t, immutableCache, resp.Header.Get("Cache-Control"), path)
+			assert.Equal(t, noCache, resp.Header.Get("Cache-Control"), path)
 		}
 	})
 }

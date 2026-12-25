@@ -45,6 +45,27 @@ in PostgreSQL. In-memory state — the resolved network label, the interface cac
 and the last sweep summary — is rebuilt on restart; the sweep summary is per
 replica.
 
+For example, one testnet instance that terminates TLS itself, with a database
+that already exists:
+
+```bash
+export DATABASE_URL=postgres://user:pass@db:5432/sorovault
+export RPC_URL=https://soroban-testnet.stellar.org
+export NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
+export TLS_CERT_FILE=/etc/sorovault/tls.crt
+export TLS_KEY_FILE=/etc/sorovault/tls.key
+
+sorovault migrate   # apply the schema
+sorovault doctor    # check the database, migrations and RPC endpoint
+sorovault serve     # listens on :8080 (HTTP_ADDR)
+```
+
+From another shell, using a name the certificate covers:
+
+```bash
+curl -fsS https://sorovault.example.com:8080/healthz
+```
+
 ### One network per process
 
 Writes and refresh sweeps use the network the process resolves from `RPC_URL`
@@ -208,6 +229,24 @@ limit (that is `MAX_CONCURRENT_REGISTRATIONS`).
 Use `sslmode=verify-full` (or your platform's equivalent) for a database that
 is not on a private loopback network. Do not expose PostgreSQL publicly.
 
+For example, set the pool size on `serve` alone. `sorovault migrate`, `psql`
+and `pg_dump` reject a URL that carries `pool_max_conns`, so keep it out of
+the shared `DATABASE_URL`:
+
+```bash
+export DATABASE_URL='postgres://sorovault:PASSWORD@db:5432/sorovault?sslmode=verify-full'
+sorovault migrate
+DATABASE_URL="$DATABASE_URL&pool_max_conns=10" sorovault serve
+```
+
+To compare the connections in use with the server's limit:
+
+```bash
+psql -d "$DATABASE_URL" -c "SELECT count(*) AS in_use,
+  current_setting('max_connections') AS max_connections
+  FROM pg_stat_activity WHERE datname = current_database();"
+```
+
 ## Database sizing
 
 The registry has three tables:
@@ -247,9 +286,36 @@ autovacuum settings and monitor table and index bloat. The existing indexes
 cover the common paths: `contracts_by_last_refreshed`, `specs_by_contract` and
 `contracts_by_wasm_hash`.
 
+For example, to find the five contracts whose stored versions take the most
+space:
+
+```bash
+psql -d "$DATABASE_URL" -c "SELECT network, contract_id, count(*) AS versions,
+  pg_size_pretty(sum(pg_column_size(spec))) AS spec_size
+  FROM specs
+  GROUP BY network, contract_id
+  ORDER BY sum(pg_column_size(spec)) DESC
+  LIMIT 5;"
+```
+
 ## Backup and restore
 
 There are two kinds of backup, and they are not substitutes.
+
+For example, a nightly script that takes one of each:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+dir=/var/backups/sorovault
+stamp=$(date +%F)
+
+# Full database, for disaster recovery
+pg_dump --format=custom --no-owner --file="$dir/db-$stamp.dump" "$DATABASE_URL"
+
+# Logical registry, for portability
+sorovault export "$dir/registry-$stamp.json"
+```
 
 ### Physical/logical database backup
 
@@ -278,6 +344,17 @@ connection string, so a half-restored registry is never served.
 If you need point-in-time recovery, configure WAL archiving in PostgreSQL. That
 is a database concern, not a SoroVault setting.
 
+For example, to check that a dump is readable and lists the data you expect
+before you need it:
+
+```bash
+pg_restore --list sorovault-2026-10-23.dump | grep 'TABLE DATA'
+```
+
+There should be a line each for `contracts`, `specs`, `wasm_specs` and
+`schema_migrations`, among others. This reads only the archive's table of
+contents, so it does not replace a test restore.
+
 ### Registry export
 
 `sorovault export` writes a versioned JSON snapshot of the logical registry:
@@ -297,6 +374,41 @@ include `wasm_specs` (uploaded code catalogued without a contract), and it does
 not include the `schema_migrations` table. Use `pg_dump` when you need the whole
 database. The snapshot format has a version field; an unsupported version is
 refused rather than guessed at.
+
+For example, to write a snapshot file and load it into a fresh database:
+
+```console
+$ DATABASE_URL=postgres://.../sorovault sorovault export -o backup.json
+wrote backup.json (148 contract(s))
+$ DATABASE_URL=postgres://.../sorovault_fresh sorovault migrate
+$ DATABASE_URL=postgres://.../sorovault_fresh sorovault import backup.json
+```
+
+A snapshot has this shape (values shortened):
+
+```json
+{
+  "version": 1,
+  "contracts": [
+    {
+      "contract": {
+        "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+        "network": "testnet",
+        "current_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+        "first_seen": "2026-08-07T09:14:11Z",
+        "last_refreshed": "2026-09-01T10:02:00Z"
+      },
+      "versions": [
+        {
+          "wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+          "interface": {},
+          "decoded_at": "2026-08-07T09:14:11Z"
+        }
+      ]
+    }
+  ]
+}
+```
 
 Test a restore on a schedule. A backup that has never been restored is a
 hypothesis.
@@ -469,8 +581,8 @@ clients register contracts during a sweep. Each registration holds a module
 raises peak memory. When the budget is exhausted, a request waits two seconds
 and is then refused with **503** and `Retry-After: 2`.
 
-`RPC_TIMEOUT` (default `30s`) bounds one contract fetch in the CLI and one
-contract within a refresh sweep. It does not bound API requests: registration
+`RPC_TIMEOUT` (default `30s`) bounds one contract fetch in the CLI, one
+contract within a refresh sweep, and each `sorovault doctor` check. It does not bound API requests: registration
 and refresh over HTTP are bounded by the server's 60-second request timeout.
 Keep
 `RPC_TIMEOUT` comfortably below `REFRESH_INTERVAL`; a hung RPC call holds the
@@ -515,6 +627,27 @@ JSON. Rotating the secret is a coordinated change: SoroVault reads it at
 startup, and a receiver that still expects the old value will reject new
 messages.
 
+A delivered payload looks like this:
+
+```json
+{
+  "contract_id": "CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "network": "testnet",
+  "old_wasm_hash": "c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781",
+  "new_wasm_hash": "0f5bd7b2e93efd1c07d2f5b1f0f2f2a1c0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
+  "interface_url": "/api/contracts/CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN",
+  "changed_at": "2026-09-01T10:02:00Z"
+}
+```
+
+For example, to send a test event to a local receiver:
+
+```console
+$ REFRESH_WEBHOOK_URL=http://127.0.0.1:9000/hook \
+  REFRESH_WEBHOOK_SECRET=change-me \
+  sorovault serve
+```
+
 ## Monitoring
 
 When `METRICS_ADDR` is set, SoroVault exposes Prometheus metrics on that
@@ -523,11 +656,40 @@ for the available series. Monitor the process, database, RPC and logs as well:
 webhook delivery failures are reported in the logs and do not have a Prometheus
 metric.
 
+For example, to enable metrics and scrape them with `curl`:
+
+```console
+$ METRICS_ADDR=127.0.0.1:9090 sorovault serve
+$ curl -sS http://127.0.0.1:9090/metrics | grep '^sorovault_'
+sorovault_refresh_sweeps_total 12
+sorovault_refresh_sweep_errors_total 0
+sorovault_refresh_last_success_timestamp_seconds 1.762685521e+09
+sorovault_contracts_registered{network="testnet"} 148
+```
+
+A minimal Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: sorovault
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+```
+
 ### Liveness and readiness
 
 `GET /healthz` returns `{"status":"ok","version":"..."}` and **does not touch**
 PostgreSQL or RPC. It answers "is this process serving?", which is what a
 liveness probe should restart on. It is not a readiness check.
+
+For example:
+
+```console
+$ curl -sS http://127.0.0.1:8080/healthz
+{"status":"ok","version":"0.2.0"}
+```
+
+Point a load balancer health check or a container liveness probe at `GET /healthz`.
 
 There is no readiness endpoint. `sorovault doctor` is the dependency check: it
 verifies the database answers, the migrations are current and not dirty, the RPC

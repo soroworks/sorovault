@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -617,7 +618,8 @@ func TestRateLimit(t *testing.T) {
 	}{
 		{name: "defaults", want: config.DefaultRateLimitPerMinute},
 		{name: "a configured limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "120"}, want: 120},
-		{name: "zero is not a limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "0"}, wantErr: "between"},
+		{name: "zero disables the limit", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "0"}, want: 0},
+		{name: "a negative limit is refused", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "-1"}, wantErr: "between"},
 		{name: "not a number", vars: map[string]string{"RATE_LIMIT_PER_MINUTE": "lots"}, wantErr: "RATE_LIMIT_PER_MINUTE"},
 	}
 
@@ -755,6 +757,25 @@ func TestParseAPITokens(t *testing.T) {
 	})
 }
 
+// ExampleParseAPITokens shows an API_TOKENS value holding two tokens, as
+// during a rotation, and the refusal of a token too short to be a secret.
+func ExampleParseAPITokens() {
+	tokens, err := config.ParseAPITokens("0123456789abcdef-old, 0123456789abcdef-new")
+	fmt.Println(len(tokens), err)
+	for _, token := range tokens {
+		fmt.Println(token)
+	}
+
+	_, err = config.ParseAPITokens("short")
+	fmt.Println(err != nil)
+
+	// Output:
+	// 2 <nil>
+	// 0123456789abcdef-old
+	// 0123456789abcdef-new
+	// true
+}
+
 func TestLoadAPITokens(t *testing.T) {
 	setEnv(t, map[string]string{
 		"DATABASE_URL": testDatabaseURL,
@@ -772,6 +793,40 @@ func writeConfigFile(t *testing.T, content string) string {
 	path := filepath.Join(t.TempDir(), "sorovault.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	return path
+}
+
+// TestLoadNetworkNeedsNoDatabase pins the reason LoadNetwork exists: a
+// command that only asks the RPC which network it serves must not need a
+// database to resolve RPC_URL and NETWORK_PASSPHRASE.
+func TestLoadNetworkNeedsNoDatabase(t *testing.T) {
+	setEnv(t, map[string]string{})
+
+	got, err := config.LoadNetwork("")
+	require.NoError(t, err, "no DATABASE_URL is needed to resolve the network settings")
+	assert.Equal(t, config.DefaultRPCURL, got.RPCURL)
+	assert.Equal(t, config.DefaultNetworkPassphrase, got.NetworkPassphrase)
+
+	setEnv(t, map[string]string{
+		"RPC_URL":            "https://rpc.example",
+		"NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
+	})
+	got, err = config.LoadNetwork("")
+	require.NoError(t, err)
+	assert.Equal(t, "https://rpc.example", got.RPCURL)
+	assert.Equal(t, "Test SDF Network ; September 2015", got.NetworkPassphrase)
+
+	// The file is the base layer and the environment overrides it, as with
+	// LoadWith; an unknown key is still refused.
+	path := writeConfigFile(t, "rpc_url: \"https://file.example\"\nnetwork_passphrase: \"file passphrase\"\n")
+	setEnv(t, map[string]string{"NETWORK_PASSPHRASE": "env passphrase"})
+	got, err = config.LoadNetwork(path)
+	require.NoError(t, err)
+	assert.Equal(t, "https://file.example", got.RPCURL)
+	assert.Equal(t, "env passphrase", got.NetworkPassphrase)
+
+	bad := writeConfigFile(t, "zod: 1\n")
+	_, err = config.LoadNetwork(bad)
+	assert.ErrorContains(t, err, "unknown key")
 }
 
 func TestLoadWithConfigFile(t *testing.T) {
@@ -1067,7 +1122,7 @@ func TestLoadEdgeCases(t *testing.T) {
 			name: "boundary values for rate limit per minute below lower bound",
 			vars: map[string]string{
 				"DATABASE_URL":          testDatabaseURL,
-				"RATE_LIMIT_PER_MINUTE": "0",
+				"RATE_LIMIT_PER_MINUTE": "-1",
 			},
 			want: "RATE_LIMIT_PER_MINUTE",
 		},

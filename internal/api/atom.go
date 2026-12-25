@@ -81,7 +81,7 @@ func (s *Server) upgradesAtom(w http.ResponseWriter, r *http.Request) {
 
 	for _, upgrade := range page.Upgrades {
 		feed.Entries = append(feed.Entries, atomEntry{
-			ID:    fmt.Sprintf("urn:sorovault:upgrade:%s:%s:%s", upgrade.Network, upgrade.ContractID, upgrade.NewWasmHash),
+			ID:    atomEntryID(upgrade),
 			Title: fmt.Sprintf("%s upgraded on %s", upgrade.ContractID, upgrade.Network),
 			// RFC 4287 requires an RFC 3339 timestamp.
 			Updated: upgrade.ObservedAt.UTC().Format(time.RFC3339),
@@ -109,6 +109,17 @@ func (s *Server) upgradesAtom(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/atom+xml; charset=utf-8")
 	_, _ = w.Write([]byte(xml.Header))
 	_, _ = w.Write(body)
+}
+
+// atomEntryID is an upgrade's permanent entry ID. The new hash alone does not
+// identify an upgrade: a contract that goes A to B, back to A and to B again
+// reaches B twice, and a feed reader drops an entry whose ID it has already
+// seen. The time the upgrade was observed tells the two apart, and it never
+// changes once recorded, so the ID stays stable across fetches.
+func atomEntryID(upgrade store.Upgrade) string {
+	return fmt.Sprintf("urn:sorovault:upgrade:%s:%s:%s:%s",
+		upgrade.Network, upgrade.ContractID, upgrade.NewWasmHash,
+		upgrade.ObservedAt.UTC().Format(time.RFC3339Nano))
 }
 
 // feedUpdated is the timestamp Atom requires at the feed level: when the

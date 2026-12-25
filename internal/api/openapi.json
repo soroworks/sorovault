@@ -88,6 +88,7 @@
           "201": { "description": "Newly registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterResult" }, "examples": { "zkvote": { "$ref": "#/components/examples/RegisterResult" } } } } },
           "200": { "description": "Already registered; re-verified.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterResult" }, "examples": { "zkvote": { "$ref": "#/components/examples/ExistingRegisterResult" } } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "422": { "$ref": "#/components/responses/NoInterface" },
           "429": { "$ref": "#/components/responses/TooManyRequests" },
@@ -112,7 +113,8 @@
         },
         "responses": {
           "200": { "description": "Every contract was processed; each result says what became of it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRegisterResult" }, "examples": { "mixed": { "$ref": "#/components/examples/BatchRegisterResult" } } } } },
-          "400": { "$ref": "#/components/responses/BadRequest" }
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" }
         }
       }
     },
@@ -124,8 +126,9 @@
         "security": [{ "bearerToken": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeRequest" } } } },
         "responses": {
-          "200": { "description": "Subscription registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeResponse" } } } },
-          "400": { "$ref": "#/components/responses/BadRequest" }
+          "201": { "description": "Subscription created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubscribeResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" }
         }
       },
       "get": {
@@ -156,7 +159,8 @@
         "description": "Decodes the contractspecv0 section of the uploaded module and returns its interface. Nothing is stored and neither the network nor the database is touched. The body is the raw module, whatever its content type, or a multipart/form-data upload whose first file part carries it. Shares the per-client rate limit with registration and refresh.",
         "operationId": "decodeWasm",
         "parameters": [
-          { "name": "format", "in": "query", "description": "json (the default) returns the interface; ts returns the generated TypeScript client.", "schema": { "type": "string", "enum": ["json", "ts"] } }
+          { "name": "format", "in": "query", "description": "json (the default) returns the interface; ts returns the generated TypeScript client.", "schema": { "type": "string", "enum": ["json", "ts"] } },
+          { "name": "zod", "in": "query", "description": "With format=ts, a non-empty value appends Zod schemas for the declared types and function arguments, matching client.ts?zod.", "schema": { "type": "string" } }
         ],
         "requestBody": {
           "required": true,
@@ -183,7 +187,7 @@
           { "$ref": "#/components/parameters/id" },
           { "$ref": "#/components/parameters/network" },
           { "$ref": "#/components/parameters/wasmHash" },
-          { "name": "download", "in": "query", "description": "A non-empty value sets Content-Disposition: attachment, so the interface is saved as <contract>.<short-hash>.abi.json.", "schema": { "type": "string" } }
+          { "name": "download", "in": "query", "description": "When true (1, t or true), sets Content-Disposition: attachment, so the interface is saved as <contract>.<short-hash>.abi.json.", "schema": { "type": "boolean", "default": false } }
         ],
         "responses": {
           "200": { "description": "The interface. When the registry signs, the response carries `X-SoroVault-Attestation` and `X-SoroVault-Key-Id` headers.", "headers": { "X-SoroVault-Attestation": { "$ref": "#/components/headers/Attestation" }, "X-SoroVault-Key-Id": { "$ref": "#/components/headers/KeyId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContractInterface" }, "examples": { "zkvote": { "$ref": "#/components/examples/ContractInterface" } } } } },
@@ -201,6 +205,7 @@
         "responses": {
           "200": { "description": "Updated contract metadata.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Contract" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
@@ -215,6 +220,7 @@
         "responses": {
           "200": { "description": "Updated contract metadata.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Contract" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
@@ -230,6 +236,7 @@
         "responses": {
           "200": { "description": "Updated contract metadata.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Contract" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
@@ -244,6 +251,7 @@
         "responses": {
           "200": { "description": "The contract, now verified.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Contract" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "403": { "description": "The signature is valid but the signer did not deploy the contract.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "422": { "description": "The claim is stale, or the registry cannot tell who deployed the contract.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -271,6 +279,7 @@
         "responses": {
           "200": { "description": "The contract is deprecated; the response carries the mark.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Contract" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       },
@@ -467,8 +476,8 @@
           { "$ref": "#/components/parameters/id" },
           { "$ref": "#/components/parameters/network" },
           { "$ref": "#/components/parameters/wasmHash" },
-          { "name": "zod", "in": "query", "description": "A non-empty value appends Zod schemas for the declared types and function arguments, for runtime validation.", "schema": { "type": "string" } },
-          { "name": "download", "in": "query", "description": "A non-empty value sets Content-Disposition: attachment.", "schema": { "type": "string" } }
+          { "name": "zod", "in": "query", "description": "When true (1, t or true), appends Zod schemas for the declared types and function arguments, for runtime validation.", "schema": { "type": "boolean", "default": false } },
+          { "name": "download", "in": "query", "description": "When true (1, t or true), sets Content-Disposition: attachment.", "schema": { "type": "boolean", "default": false } }
         ],
         "responses": {
           "200": { "description": "TypeScript source.", "content": { "text/plain": { "schema": { "type": "string" }, "example": "export const contractId = \\\"CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN\\\";\\nexport const wasmHash = \\\"c618dae264864ccf446a3c7db27da80c7c83e840131242cc2fe9cd32a2a20781\\\";\\n" } } },
@@ -488,7 +497,7 @@
           { "$ref": "#/components/parameters/network" },
           { "$ref": "#/components/parameters/wasmHash" },
           { "name": "pkg", "in": "query", "description": "Package name for the generated file; sanitized to a legal Go identifier, default contract.", "schema": { "type": "string" } },
-          { "name": "download", "in": "query", "description": "Any value sets Content-Disposition: attachment.", "schema": { "type": "string" } }
+          { "name": "download", "in": "query", "description": "When true (1, t or true), sets Content-Disposition: attachment.", "schema": { "type": "boolean", "default": false } }
         ],
         "responses": {
           "200": { "description": "Go source.", "content": { "text/plain": { "schema": { "type": "string" }, "example": "package zkvote\\n\\n// ContractID is the contract every method invokes.\\nconst ContractID = \\\"CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN\\\"\\n" } } },
@@ -507,7 +516,7 @@
           { "$ref": "#/components/parameters/id" },
           { "$ref": "#/components/parameters/network" },
           { "$ref": "#/components/parameters/wasmHash" },
-          { "name": "download", "in": "query", "description": "Any value sets Content-Disposition: attachment.", "schema": { "type": "string" } }
+          { "name": "download", "in": "query", "description": "When true (1, t or true), sets Content-Disposition: attachment.", "schema": { "type": "boolean", "default": false } }
         ],
         "responses": {
           "200": { "description": "Python source.", "content": { "text/plain": { "schema": { "type": "string" }, "example": "CONTRACT_ID = \\\"CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN\\\"\\nNETWORK = \\\"testnet\\\"\\n" } } },
@@ -530,7 +539,7 @@
     "/api/audit": {
       "get": {
         "summary": "List the write audit log",
-        "description": "Lists recorded registry write actions (registrations, refreshes, source edits, deprecations and publisher verifications) newest first. Protected by bearer authentication when API tokens are configured.",
+        "description": "Lists recorded registry write actions (registrations, refreshes, source edits, deprecations, publisher verifications, renames and tag updates) newest first. Protected by bearer authentication when API tokens are configured.",
         "operationId": "listAudit",
         "security": [{ "bearerToken": [] }],
         "parameters": [
@@ -569,7 +578,7 @@
         "operationId": "streamUpgrades",
         "parameters": [
           { "$ref": "#/components/parameters/network" },
-          { "name": "Last-Event-ID", "in": "header", "description": "Event ID of the last upgrade received (`urn:sorovault:upgrade:<network>:<contract_id>:<new_wasm_hash>`); missed upgrades since that event are replayed first.", "schema": { "type": "string" } }
+          { "name": "Last-Event-ID", "in": "header", "description": "Event ID of the last upgrade received (`urn:sorovault:upgrade:<network>:<contract_id>:<new_wasm_hash>:<observed_at>`); missed upgrades since that event are replayed first, up to a bounded history window.", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": { "description": "A server-sent event stream of upgrade events.", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
@@ -620,6 +629,7 @@
     },
     "responses": {
       "BadRequest": { "description": "Malformed input, such as an invalid contract ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "PayloadTooLarge": { "description": "The JSON body is over the 64 KiB limit, which the error states.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "NotModified": {
         "description": "The client's cached copy is still current: `If-None-Match` carried the response's `ETag`, so the body is omitted. The `ETag` and `Cache-Control` headers are repeated here as they were on the 200.",
         "headers": {
@@ -932,7 +942,7 @@
         "type": "object",
         "properties": {
           "id": { "type": "integer" },
-          "action": { "type": "string", "description": "Write action performed (register, refresh, update_source, set_deprecation, clear_deprecation, verify_publisher)." },
+          "action": { "type": "string", "description": "Write action performed (register, refresh, update_source, set_deprecation, clear_deprecation, verify_publisher, rename, update_tags)." },
           "network": { "type": "string" },
           "contract_id": { "$ref": "#/components/schemas/ContractID" },
           "client_ip": { "type": "string" },
@@ -1237,13 +1247,15 @@
         "properties": {
           "contract_id": { "$ref": "#/components/schemas/ContractID" },
           "network": { "type": "string" },
-          "wasm_hash": { "$ref": "#/components/schemas/WasmHash" },
+          "wasm_hash": { "$ref": "#/components/schemas/WasmHash", "description": "Omitted for built-in interfaces." },
+          "interface_id": { "type": "string" },
+          "builtin": { "type": "boolean" },
           "events": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Event" }
           }
         },
-        "required": ["contract_id", "network", "wasm_hash", "events"]
+        "required": ["contract_id", "network", "events"]
       },
       "JSONSchema": {
         "type": "object",

@@ -162,10 +162,12 @@ type functionSummary struct {
 }
 
 type eventListResponse struct {
-	ContractID string        `json:"contract_id"`
-	Network    string        `json:"network"`
-	WasmHash   string        `json:"wasm_hash"`
-	Events     []model.Event `json:"events"`
+	ContractID  string        `json:"contract_id"`
+	Network     string        `json:"network"`
+	WasmHash    string        `json:"wasm_hash,omitempty"`
+	InterfaceID string        `json:"interface_id,omitempty"`
+	Builtin     bool          `json:"builtin,omitempty"`
+	Events      []model.Event `json:"events"`
 }
 
 type versionsResponse struct {
@@ -231,14 +233,24 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Error: message})
 }
 
+// errBodyTooLarge reports a JSON body beyond maxRequestBody, so callers can
+// answer 413 instead of the 400 every other malformed body earns.
+var errBodyTooLarge = fmt.Errorf("request body exceeds the %d-byte limit", maxRequestBody)
+
 // decodeJSON reads a size-limited request body, rejecting unknown fields so
 // a typo in a client's payload surfaces as an error rather than a silently
 // ignored setting.
-func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxRequestBody))
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	// MaxBytesReader, unlike a plain LimitReader, says the body was cut off
+	// instead of handing the decoder a truncated document that then fails as
+	// a syntax error.
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(v); err != nil {
+		if tooLarge(err) {
+			return errBodyTooLarge
+		}
 		if errors.Is(err, io.EOF) {
 			return errors.New("request body is empty")
 		}
@@ -248,9 +260,27 @@ func decodeJSON(r *http.Request, v any) error {
 	// A second value in the same body means the client sent something other
 	// than the single object this endpoint accepts.
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		if tooLarge(err) {
+			return errBodyTooLarge
+		}
 		return errors.New("request body must contain a single JSON object")
 	}
 	return nil
+}
+
+func tooLarge(err error) bool {
+	var maxBytes *http.MaxBytesError
+	return errors.As(err, &maxBytes)
+}
+
+// writeDecodeError answers a decodeJSON failure: 413 for a body over the
+// limit, 400 for anything else wrong with it.
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBodyTooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
+	writeError(w, http.StatusBadRequest, err.Error())
 }
 
 // RequestObserver is told about every request the server finishes, which

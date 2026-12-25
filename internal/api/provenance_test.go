@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/soroworks/sorovault/internal/api"
 	"github.com/soroworks/sorovault/internal/attest"
 	"github.com/soroworks/sorovault/internal/stellar/stellartest"
 )
@@ -251,4 +252,68 @@ func TestVerifyPublisherEndpoint(t *testing.T) {
 		verified := h.decode(t, raw)["verified"].(map[string]any)
 		assert.Equal(t, false, verified["current"])
 	})
+}
+
+func TestSetSignerEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	current := newSigner(t, 1)
+	retired := newSigner(t, 2)
+
+	tests := []struct {
+		name      string
+		configure func(*api.Server)
+		wantKeys  []attest.Key
+		wantKeyID string
+	}{
+		{
+			name: "nil signer ignores retired keys",
+			configure: func(s *api.Server) {
+				s.SetSigner(nil, retired.PublicKey())
+			},
+			wantKeys: []attest.Key{},
+		},
+		{
+			name: "nil signer clears an earlier one",
+			configure: func(s *api.Server) {
+				s.SetSigner(current, retired.PublicKey())
+				s.SetSigner(nil)
+			},
+			wantKeys: []attest.Key{},
+		},
+		{
+			name: "current key repeated as retired is published once",
+			configure: func(s *api.Server) {
+				s.SetSigner(current, current.PublicKey(), current.PublicKey())
+			},
+			wantKeys:  []attest.Key{attest.NewKey(current.PublicKey(), true)},
+			wantKeyID: current.KeyID(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			tt.configure(h.api)
+			h.fake.Deploy(idA, moduleWith(t, "hello"))
+			resp, raw := h.do(t, http.MethodPost, "/api/contracts", `{"contract_id":"`+idA+`"}`)
+			require.Equal(t, http.StatusCreated, resp.StatusCode, string(raw))
+
+			resp, _ = h.do(t, http.MethodGet, "/api/contracts/"+idA, "")
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, tt.wantKeyID, resp.Header.Get(attest.KeyIDHeader))
+			assert.Equal(t, tt.wantKeyID != "", resp.Header.Get(attest.SignatureHeader) != "",
+				"a response is signed exactly when a signer is configured")
+
+			resp, raw = h.do(t, http.MethodGet, "/api/keys", "")
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			var got struct {
+				Keys []attest.Key `json:"keys"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &got))
+			assert.Equal(t, tt.wantKeys, got.Keys)
+		})
+	}
 }

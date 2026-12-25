@@ -1,6 +1,7 @@
 package wasm_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -296,4 +297,23 @@ func TestCustomSectionAliases(t *testing.T) {
 
 	got[0] = 'z'
 	assert.Contains(t, string(module), "zbc")
+}
+
+func ExampleCustomSectionNames() {
+	module := wasmtest.Module(
+		wasmtest.Section{Name: wasm.SectionContractSpec, Body: []byte("spec")},
+		wasmtest.Section{Name: wasm.SectionContractMeta, Body: []byte("meta")},
+	)
+
+	names, err := wasm.CustomSectionNames(module)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, name := range names {
+		fmt.Println(name)
+	}
+	// Output:
+	// contractspecv0
+	// contractmetav0
 }

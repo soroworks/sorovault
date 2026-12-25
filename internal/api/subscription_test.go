@@ -16,7 +16,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	body := `{"contract_ids":["` + idA + `"],"url":"https://hooks.example.test/sorovault"}`
 
 	resp, raw := h.do(t, http.MethodPost, "/api/subscriptions", body)
-	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(raw))
 	created := h.decode(t, raw)
 	secret, _ := created["id"].(string)
 	require.True(t, strings.HasPrefix(secret, "sub_"), "got %q", secret)
@@ -37,6 +37,26 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode, string(raw))
 }
 
+// TestSubscribeDeduplicatesAndTrimsContractIDs proves repeated and padded
+// contract IDs are stored once, and the response counts unique IDs.
+func TestSubscribeDeduplicatesAndTrimsContractIDs(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	body := `{"contract_ids":[" ` + idA + ` ","` + idA + `"],"url":"https://hooks.example.test/sorovault"}`
+
+	resp, raw := h.do(t, http.MethodPost, "/api/subscriptions", body)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(raw))
+	created := h.decode(t, raw)
+	assert.Equal(t, float64(1), created["contracts"])
+
+	resp, raw = h.do(t, http.MethodGet, "/api/subscriptions", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	subs := h.decode(t, raw)["subscriptions"].([]any)
+	require.Len(t, subs, 1)
+	assert.Equal(t, float64(1), subs[0].(map[string]any)["contracts"])
+}
+
 func TestSubscribeRejectsBadRequests(t *testing.T) {
 	t.Parallel()
 
@@ -46,6 +66,11 @@ func TestSubscribeRejectsBadRequests(t *testing.T) {
 		"bad contract":     `{"contract_ids":["not-a-contract"],"url":"https://hooks.example.test"}`,
 		"relative url":     `{"contract_ids":["` + idA + `"],"url":"/hook"}`,
 		"non-http url":     `{"contract_ids":["` + idA + `"],"url":"file:///etc/passwd"}`,
+		"loopback url":     `{"contract_ids":["` + idA + `"],"url":"http://127.0.0.1:8080/hook"}`,
+		"localhost url":    `{"contract_ids":["` + idA + `"],"url":"http://localhost:8080/hook"}`,
+		"private url":      `{"contract_ids":["` + idA + `"],"url":"http://10.0.0.5/hook"}`,
+		"link-local url":   `{"contract_ids":["` + idA + `"],"url":"http://169.254.169.254/latest/meta-data"}`,
+		"ipv6 loopback":    `{"contract_ids":["` + idA + `"],"url":"http://[::1]/hook"}`,
 		"unknown property": `{"contract_ids":["` + idA + `"],"url":"https://hooks.example.test","extra":1}`,
 	} {
 		t.Run(name, func(t *testing.T) {

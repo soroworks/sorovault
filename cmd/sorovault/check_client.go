@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -32,6 +33,17 @@ var methodSig = regexp.MustCompile(`^ {2}(?:"([^"]+)"|([A-Za-z_$][A-Za-z0-9_$]*)
 
 // wasmHashLine isolates the embedded hash in a generated client.
 var wasmHashLine = regexp.MustCompile(`(?m)^export const wasmHash = "[^"]*";$`)
+
+// zodImport matches the import the generator writes for a client that
+// carries the Zod schemas section.
+var zodImport = regexp.MustCompile(`(?m)^import \{ z \} from "zod";`)
+
+// checkClientTimeout bounds each HTTP request check-client makes, so a CI
+// job cannot hang on an unresponsive SoroVault server.
+const checkClientTimeout = 30 * time.Second
+
+// checkClientHTTP is the client check-client uses for its API reads.
+var checkClientHTTP = &http.Client{Timeout: checkClientTimeout}
 
 func newCheckClientCmd() *cobra.Command {
 	var (
@@ -114,7 +126,7 @@ func runCheckClient(cmd *cobra.Command, path, contract, network, apiURL string) 
 		stale = true
 	}
 
-	current, err := fetchGeneratedClient(cmd.Context(), api, contract, network)
+	current, err := fetchGeneratedClient(cmd.Context(), api, contract, network, usesZod(string(committed)))
 	if err != nil {
 		return err
 	}
@@ -192,9 +204,11 @@ func currentWasmHash(ctx context.Context, api, contract, network string) (string
 	return meta.WasmHash, nil
 }
 
-// fetchGeneratedClient downloads the client SoroVault would generate now.
-func fetchGeneratedClient(ctx context.Context, api, contract, network string) (string, error) {
-	target := api + "/api/contracts/" + url.PathEscape(contract) + "/client.ts" + query(network)
+// fetchGeneratedClient downloads the client SoroVault would generate now,
+// asking for the same flavour — with or without Zod schemas — as the
+// committed file.
+func fetchGeneratedClient(ctx context.Context, api, contract, network string, withZod bool) (string, error) {
+	target := api + "/api/contracts/" + url.PathEscape(contract) + "/client.ts" + clientQuery(network, withZod)
 
 	body, status, err := httpRead(ctx, target)
 	if err != nil {
@@ -210,13 +224,14 @@ func fetchGeneratedClient(ctx context.Context, api, contract, network string) (s
 }
 
 // httpRead performs a GET and returns the (capped) body and status. Both
-// targets are caller-supplied check endpoints, and both are reads.
+// targets are caller-supplied check endpoints, and both are reads. The
+// client bounds every request so an unresponsive server cannot stall CI.
 func httpRead(ctx context.Context, target string) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil) //nolint:gosec // a caller-supplied check target, and a read on top of it
 	if err != nil {
 		return nil, 0, fmt.Errorf("building the request: %w", err)
 	}
-	answer, err := http.DefaultClient.Do(req)
+	answer, err := checkClientHTTP.Do(req)
 	if err != nil {
 		return nil, 0, fmt.Errorf("asking SoroVault: %w", err)
 	}
@@ -236,6 +251,29 @@ func query(network string) string {
 		return ""
 	}
 	return "?network=" + url.QueryEscape(network)
+}
+
+// clientQuery builds the query for the generated-client download: the
+// network when chosen, and zod=1 when the committed client carries schemas.
+func clientQuery(network string, withZod bool) string {
+	params := url.Values{}
+	if network != "" {
+		params.Set("network", network)
+	}
+	if withZod {
+		params.Set("zod", "1")
+	}
+	if len(params) == 0 {
+		return ""
+	}
+	return "?" + params.Encode()
+}
+
+// usesZod reports whether a generated client carries the Zod schemas
+// section, so check-client asks for the matching output.
+func usesZod(src string) bool {
+	return zodImport.MatchString(src) ||
+		strings.Contains(src, "Runtime validators for the types above (Zod 3).")
 }
 
 // fetchJSON gets one JSON document and decodes it.

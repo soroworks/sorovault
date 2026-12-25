@@ -100,15 +100,14 @@ sign it just before submitting.
 			if network == "" {
 				// The network is part of what is signed, so it must be
 				// chosen deliberately. Asking the configured RPC is the
-				// same answer the registry itself will give.
-				err := withApp(cmd.Context(), func(ctx context.Context, a *app) error {
-					var err error
-					network, err = a.registry.Network(ctx)
-					return err
-				})
+				// same answer the registry itself will give, and signing
+				// only needs the RPC, not a database: ask it directly
+				// instead of wiring up the whole app.
+				net, err := resolveNetwork(cmd.Context())
 				if err != nil {
 					return fmt.Errorf("resolving network (pass --network to avoid asking the RPC): %w", err)
 				}
+				network = net
 			}
 
 			if issuedAt == "" {

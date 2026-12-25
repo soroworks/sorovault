@@ -592,7 +592,10 @@ func TestValidateContractID(t *testing.T) {
 	require.NoError(t, stellar.ValidateContractID(testContractID))
 
 	for _, bad := range []string{"", "C", "nope", "GCHPJMNH7WWIHX7CY5CKWR3I35A5DK4X6IU7CJSFUDHTBEWWMI6VEHFJ"} {
-		assert.Error(t, stellar.ValidateContractID(bad), "expected %q to be rejected", bad)
+		err := stellar.ValidateContractID(bad)
+		assert.Error(t, err, "expected %q to be rejected", bad)
+		assert.ErrorIs(t, err, stellar.ErrInvalidContractID,
+			"callers match the reason without reading the message text")
 	}
 }
 
@@ -636,4 +639,37 @@ func ExampleNewRPCFetcher() {
 
 	// Output:
 	// Test SDF Network ; September 2015 <nil>
+}
+
+// ExampleNetworkName shows the short labels records are stored under, and
+// that a private network keeps its passphrase as its namespace.
+func ExampleNetworkName() {
+	fmt.Println(stellar.NetworkName(stellar.NetworkPublic))
+	fmt.Println(stellar.NetworkName(stellar.NetworkTestnet))
+	fmt.Println(stellar.NetworkName(stellar.NetworkFuturenet))
+	fmt.Println(stellar.NetworkName("My Private Network ; 2026"))
+	fmt.Println(stellar.NetworkName(""))
+
+	// Output:
+	// public
+	// testnet
+	// futurenet
+	// My Private Network ; 2026
+	// unknown
+}
+
+// ExampleValidateContractID shows the cheap pre-flight check the CLI and API
+// run before spending a network round trip: a well-formed contract address is
+// accepted, and a malformed one is rejected rather than dialled.
+func ExampleValidateContractID() {
+	// A well-formed contract (C...) address.
+	fmt.Println(stellar.ValidateContractID("CDZZXVGUCLBUTE3WDD6TF2NXPTBPOYTVPPBBIZMSPVIQLUG226XJ4PAN"))
+
+	// A malformed address is rejected. The reason text comes from the strkey
+	// decoder, so the example only reports whether an error was returned.
+	fmt.Println(stellar.ValidateContractID("not-a-contract") != nil)
+
+	// Output:
+	// <nil>
+	// true
 }
