@@ -27,7 +27,7 @@
   "devDependencies": {
     "@stellar/stellar-sdk": "17.4.0",
     "buffer": "6.0.3",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "zod": "3.25.76"
   }
 }
