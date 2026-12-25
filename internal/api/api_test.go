@@ -505,10 +505,12 @@ func TestWriteAuth(t *testing.T) {
 	resp, raw = h.do(t, http.MethodPost, "/api/decode", string(moduleWith(t, "proposed")))
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
 
-	// No credential: teach the client the header shape.
+	// No credential is an unauthorized request with a challenge; a present
+	// but malformed header remains a bad request that teaches the header shape.
 	resp, raw = h.do(t, http.MethodPost, "/api/contracts", `{"contract_id":"nope"}`)
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(raw))
-	assert.Contains(t, h.decode(t, raw)["error"], "Bearer")
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(raw))
+	assert.Equal(t, `Bearer realm="sorovault"`, resp.Header.Get("WWW-Authenticate"))
+	assert.Equal(t, "unauthorized", h.decode(t, raw)["error"])
 
 	// A well-formed credential with the wrong secret is an access attempt
 	// (401), while a header without a Bearer prefix is a client mistake
@@ -526,6 +528,8 @@ func TestWriteAuth(t *testing.T) {
 		require.Equal(t, tt.wantStatus, resp.StatusCode, tt.name)
 		if tt.wantStatus == http.StatusUnauthorized {
 			assert.Equal(t, `Bearer realm="sorovault"`, resp.Header.Get("WWW-Authenticate"), tt.name)
+		} else {
+			assert.Empty(t, resp.Header.Get("WWW-Authenticate"), tt.name)
 		}
 		assert.NotContains(t, string(raw), tt.value,
 			"the response never carries the presented secret back")
@@ -1821,13 +1825,13 @@ func TestSetAPITokensEdgeCases(t *testing.T) {
 			name:              "single token gates writes",
 			tokens:            []string{"s3cret"},
 			wantAuth:          true,
-			publicWriteStatus: http.StatusBadRequest,
+			publicWriteStatus: http.StatusUnauthorized,
 		},
 		{
 			name:              "empty token is not a bearer secret",
 			tokens:            []string{""},
 			wantAuth:          true,
-			publicWriteStatus: http.StatusBadRequest,
+			publicWriteStatus: http.StatusUnauthorized,
 		},
 	}
 
@@ -1850,7 +1854,7 @@ func TestSetAPITokensEdgeCases(t *testing.T) {
 				"reads are never token-gated")
 
 			// A write without a credential is either public (no tokens)
-			// or unauthorized (tokens configured, but no credential).
+			// or unauthorized with a challenge (tokens configured).
 			resp, err = srv.Client().Post(srv.URL+"/api/contracts", "application/json",
 				strings.NewReader(`{"contract_id":"`+idA+`"}`))
 			require.NoError(t, err)

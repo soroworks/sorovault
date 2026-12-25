@@ -428,6 +428,58 @@ func TestStatsShowsTotalsAndRegistrations(t *testing.T) {
 	assert.Contains(t, body, idB)
 }
 
+func TestUpgradesPageShowsRecentChangesAndPagination(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	ctx := context.Background()
+	iface := &model.Interface{ABIVersion: model.ABIVersion}
+	for i := 0; i < 51; i++ {
+		id := fmt.Sprintf("contract-%03d", i)
+		for _, version := range []string{"old", "new"} {
+			hash := id + "-" + version
+			require.NoError(t, h.store.Save(ctx, store.Contract{
+				ContractID:      id,
+				Network:         "testnet",
+				CurrentWasmHash: hash,
+			}, iface))
+		}
+	}
+
+	resp, body := h.get(t, "/upgrades")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, body, "51 upgrades")
+	assert.Contains(t, body, "contract-000-old")
+	assert.Contains(t, body, "contract-000-new")
+	assert.Contains(t, body, `href="/contracts/contract-000?network=testnet&amp;wasm_hash=contract-000-old"`)
+	assert.Contains(t, body, `href="/contracts/contract-000?network=testnet&amp;wasm_hash=contract-000-new"`)
+	assert.Contains(t, body, "1970-01-01 00:00 UTC")
+	assert.Contains(t, body, "Page 1 of 2")
+	assert.Contains(t, body, `href="/upgrades?page=2">Next</a>`)
+
+	resp, body = h.get(t, "/upgrades?page=2")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, body, "contract-050")
+	assert.NotContains(t, body, "contract-049")
+	assert.Contains(t, body, `href="/upgrades?page=1">Previous</a>`)
+	assert.NotContains(t, body, `page=3`)
+}
+
+func TestUpgradesPageEmptyAndIndexLinks(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	resp, body := h.get(t, "/upgrades")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, body, "No interface upgrades have been recorded yet")
+
+	resp, body = h.get(t, "/")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, body, `href="/upgrades">Browse recent upgrades</a>`)
+	assert.Contains(t, body, `href="/api/upgrades.atom">Subscribe to the Atom feed</a>`)
+}
+
 func TestIndexNetworkSelectorFiltersResults(t *testing.T) {
 	t.Parallel()
 

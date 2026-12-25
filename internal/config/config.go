@@ -52,7 +52,8 @@ type Config struct {
 	// passphrase from the endpoint and refuses to run on a mismatch, so a
 	// stale RPC_URL cannot file mainnet contracts under "testnet".
 	NetworkPassphrase string
-	// DatabaseURL is the Postgres connection string for the registry.
+	// DatabaseURL selects the registry database: a Postgres connection string
+	// or a sqlite:// file URL for a local SQLite store.
 	DatabaseURL string
 	// MaxConcurrentRegistrations is how many registrations and refreshes
 	// may run at once, across every client. Zero means unset, and the
@@ -116,10 +117,10 @@ type Config struct {
 	// "*" allows every origin for read-only requests only. Empty disables
 	// CORS headers, as the server has always behaved.
 	CORSOrigins []string
-	// RateLimitPerMinute bounds registrations and refreshes per client.
-	// Zero disables the limit; the API then accepts every request.
+	// RateLimitPerMinute bounds expensive API requests per client. Batch
+	// registration consumes one token per contract; zero disables the limit.
 	RateLimitPerMinute int
-	// RateLimitBurst is how many of those requests may arrive at once.
+	// RateLimitBurst is how many tokens may be used at once.
 	RateLimitBurst int
 	// TrustXForwardedFor makes the rate limiter use the first address in
 	// X-Forwarded-For as the client. It must only be set behind a proxy the
@@ -634,10 +635,10 @@ func checkWebhookURL(raw string) error {
 	return nil
 }
 
-// DatabaseURL resolves the Postgres connection string over the same
+// DatabaseURL resolves the Postgres or SQLite connection URL over the same
 // layering LoadWith uses: the --config file may name either setting, and
 // the environment decides when both layers speak for the same name.
-// Commands that only need the connection string call it, so a file-layer
+// Commands that only need the connection URL call it, so a file-layer
 // DATABASE_URL works for them too.
 func DatabaseURL(configPath string) (string, error) {
 	src := &source{}

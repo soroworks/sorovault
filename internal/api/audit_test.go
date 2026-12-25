@@ -24,7 +24,8 @@ func TestAuditLogRecordsWritesAndEnforcesAuth(t *testing.T) {
 
 	// GET /api/audit requires Bearer authentication when API tokens are configured.
 	resp, raw := h.do(t, http.MethodGet, "/api/audit", "")
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, string(raw))
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(raw))
+	assert.Equal(t, `Bearer realm="sorovault"`, resp.Header.Get("WWW-Authenticate"))
 
 	resp, raw = h.doWithHeader(t, http.MethodGet, "/api/audit", "", "Authorization", "Bearer wrong-token")
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(raw))

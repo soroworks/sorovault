@@ -176,7 +176,8 @@ func TestWriteAuthWiring(t *testing.T) {
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, string(raw))
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(raw))
+	assert.Equal(t, `Bearer realm="sorovault"`, resp.Header.Get("WWW-Authenticate"))
 
 	req.Header.Set("Authorization", "Bearer 0123456789abcdef-wired")
 	resp, err = srv.Client().Do(req)

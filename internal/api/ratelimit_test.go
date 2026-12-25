@@ -111,6 +111,42 @@ func TestRateLimitCoversRefresh(t *testing.T) {
 	assert.NotEmpty(t, resp.Header.Get("Retry-After"))
 }
 
+func TestRateLimitChargesBatchPerContract(t *testing.T) {
+	t.Parallel()
+
+	h := newRateLimitedHarness(t, api.RateLimitOptions{PerMinute: 60, Burst: 2})
+	h.fake.Deploy(idA, moduleWith(t, "balance"))
+	h.fake.Deploy(idB, moduleWith(t, "transfer"))
+
+	body := `{"contract_ids":["` + idA + `","` + idB + `"]}`
+	resp, raw := h.do(t, http.MethodPost, "/api/contracts:batch", body)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	assert.Equal(t, float64(2), h.decode(t, raw)["created"])
+
+	resp, raw = h.do(t, http.MethodPost, "/api/contracts", `{"contract_id":"`+idA+`"}`)
+	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode, string(raw),
+		"the batch must consume two tokens, not one")
+	assert.NotEmpty(t, resp.Header.Get("Retry-After"))
+}
+
+func TestRateLimitRejectsBatchLargerThanBurst(t *testing.T) {
+	t.Parallel()
+
+	h := newRateLimitedHarness(t, api.RateLimitOptions{PerMinute: 60, Burst: 1})
+	h.fake.Deploy(idA, moduleWith(t, "balance"))
+	h.fake.Deploy(idB, moduleWith(t, "transfer"))
+
+	body := `{"contract_ids":["` + idA + `","` + idB + `"]}`
+	resp, raw := h.do(t, http.MethodPost, "/api/contracts:batch", body)
+	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode, string(raw))
+	assert.Contains(t, h.decode(t, raw)["error"], "rate-limit burst")
+
+	resp, raw = h.do(t, http.MethodGet, "/api/contracts", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	assert.Equal(t, float64(0), h.decode(t, raw)["total"],
+		"the over-burst batch must be rejected before registering any contracts")
+}
+
 // TestRateLimitOnlyTrustsForwardedForWhenConfigured guards the client key:
 // by default a caller must not be able to escape the limit by inventing a
 // new address in X-Forwarded-For.
