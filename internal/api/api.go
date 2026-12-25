@@ -1928,7 +1928,12 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 
 	default:
-		s.log.ErrorContext(r.Context(), "request failed")
+		// The error text is not logged: it can carry request data or
+		// credentials. The concrete error type is enough to
+		// narrow down the failing path.
+		s.log.ErrorContext(r.Context(), "request failed",
+			"error_type", fmt.Sprintf("%T", err),
+		)
 		return http.StatusInternalServerError, "internal error"
 	}
 }
