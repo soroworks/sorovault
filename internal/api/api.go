@@ -1928,13 +1928,26 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 
 	default:
-		// The error text is not logged: it can carry request data or
-		// credentials. The concrete error type is enough to
-		// narrow down the failing path.
+		// The error text is never logged: it can carry request data or
+		// credentials. Only a fixed class label is recorded, which is enough
+		// to tell timeouts and cancellations from genuine server faults.
 		s.log.ErrorContext(r.Context(), "request failed",
-			"error_type", fmt.Sprintf("%T", err),
+			"error_class", errorClass(err),
 		)
 		return http.StatusInternalServerError, "internal error"
+	}
+}
+
+// errorClass maps err onto a fixed label for logging. Returning constants
+// keeps request-derived text out of the log.
+func errorClass(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "internal"
 	}
 }
 
