@@ -54,7 +54,7 @@ allow-licenses:
   - BSD-3-Clause
   - ISC
 
-# Four Go modules whose licence GitHub cannot classify. The detector matches
+# Five Go modules whose licence GitHub cannot classify. The detector matches
 # licence templates against the text of a repository's LICENSE file, and these
 # four all carry enough beyond the standard text to defeat it: golang-migrate
 # keeps an "Original Work / Modified Work" copyright block, lib/pq a
@@ -63,7 +63,11 @@ allow-licenses:
 # carries. The graph reports no licence for them, so the action lists them as
 # unlicensed.
 #
-# Their licences were read by hand instead, and all four are already permitted
+# modernc.org/mathutil (a cznic package, pulled in by the SQLite driver) is the
+# fifth: its LICENSE is the standard BSD-3-Clause text, but the graph reports no
+# licence for it.
+#
+# Their licences were read by hand instead, and all are already permitted
 # above: golang-migrate/migrate and lib/pq are MIT, creachadair/mds is
 # BSD-3-Clause and klauspost/compress is BSD-3-Clause alongside that Apache-2.0
 # section. Exempting them keeps a package whose licence the detector cannot
@@ -82,3 +86,4 @@ allow-dependencies-licenses:
   - pkg:golang/github.com/creachadair/mds
   - pkg:golang/github.com/klauspost/compress
   - pkg:golang/github.com/lib/pq
+  - pkg:golang/modernc.org/mathutil
