@@ -92,6 +92,22 @@ if [ ! -s "$work/allowed" ]; then
   exit 3
 fi
 
+# Modules whose licence was read by hand because the detector cannot classify
+# it (allow-dependencies-licenses in the config, as package URLs). The same list
+# the action honours; it only ever excuses an "Unknown" result, so a licence the
+# detector can read is still held to allow-licenses.
+awk '
+  /^allow-dependencies-licenses:/ { list = 1; next }
+  list && /^[[:space:]]*-/ {
+    sub(/^[[:space:]]*-[[:space:]]*/, "")
+    sub(/[[:space:]]+$/, "")
+    sub(/^pkg:golang\//, "")
+    print
+    next
+  }
+  list { list = 0 }
+' "$config" | sed '/^[[:space:]]*$/d' > "$work/exempt"
+
 # An SPDX expression such as "Apache-2.0 AND MIT" is only satisfied when every
 # licence in it is allowed, so every identifier in it is checked. "AND", "OR"
 # and "WITH" join the identifiers and are not licences themselves.
@@ -216,6 +232,8 @@ while read -r kind manifest name version; do
     [ -n "$licence" ] || continue
     if allowed_expression "$licence"; then
       echo "dependency-review: $manifest: $name $version - $licence"
+    elif [ "$licence" = "Unknown" ] && grep -Fxq -- "$name" "$work/exempt"; then
+      echo "dependency-review: $manifest: $name $version - $licence (exempt: licence checked by hand)"
     else
       echo "::error file=$manifest::dependency-review: $name $version is licensed under $licence, which the project does not accept"
       violations=$((violations + 1))
