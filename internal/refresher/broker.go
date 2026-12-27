@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/soroworks/sorovault/internal/store"
 )
@@ -150,21 +151,31 @@ func (b *Broker) Notify(_ context.Context, change Change) error {
 }
 
 // UpgradeEventID formats the stable event identifier for an upgrade, matching
-// the Atom feed's entry ID.
+// the Atom feed's entry ID. The observed timestamp is part of the ID because a
+// contract that rolls back to an earlier WASM hash repeats the network,
+// contract and hash; without the timestamp, replay would stop at the newest
+// occurrence and skip the events between.
 func UpgradeEventID(u store.Upgrade) string {
-	return fmt.Sprintf("urn:sorovault:upgrade:%s:%s:%s", u.Network, u.ContractID, u.NewWasmHash)
+	id := fmt.Sprintf("urn:sorovault:upgrade:%s:%s:%s", u.Network, u.ContractID, u.NewWasmHash)
+	if u.ObservedAt.IsZero() {
+		return id
+	}
+	return id + ":" + u.ObservedAt.UTC().Format(time.RFC3339Nano)
 }
 
-// MatchesUpgradeEventID reports whether id identifies u, accepting either the
-// full URN ("urn:sorovault:upgrade:<network>:<contract>:<hash>") or the
-// compact "<network>:<contract>:<hash>" form.
+// MatchesUpgradeEventID reports whether id identifies u. It compares the full
+// ID with timestamp, and also accepts the compact form without the URN prefix
+// and the legacy IDs that predate timestamps so older clients can still
+// resume.
 func MatchesUpgradeEventID(u store.Upgrade, id string) bool {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return false
 	}
-	if id == UpgradeEventID(u) {
+	full := UpgradeEventID(u)
+	if id == full || id == strings.TrimPrefix(full, "urn:sorovault:upgrade:") {
 		return true
 	}
-	return id == fmt.Sprintf("%s:%s:%s", u.Network, u.ContractID, u.NewWasmHash)
+	legacy := fmt.Sprintf("%s:%s:%s", u.Network, u.ContractID, u.NewWasmHash)
+	return id == legacy || id == "urn:sorovault:upgrade:"+legacy
 }

@@ -46,3 +46,48 @@ func TestCodegenAcceptsTheExamplesLanguage(t *testing.T) {
 		assert.Contains(t, run.err.Error(), "--lang md cannot be packaged")
 	})
 }
+
+// TestCodegenLangIsCaseInsensitive checks --lang accepts any letter case and
+// surrounding space, because the value names a format rather than a path.
+func TestCodegenLangIsCaseInsensitive(t *testing.T) {
+	// No t.Parallel: runWithoutDatabase changes the process environment.
+
+	for _, lang := range []string{"TS", "Ts", " ts ", "GO", "Py", "MD", "Examples"} {
+		t.Run(lang, func(t *testing.T) {
+			run := runWithoutDatabase(t, "codegen", testContractID, "--lang", lang)
+			require.Error(t, run.err)
+			assert.Contains(t, run.err.Error(), "DATABASE_URL",
+				"--lang %q is accepted, so the command runs on to the database", lang)
+			assert.NotContains(t, run.err.Error(), "unsupported --lang")
+		})
+	}
+}
+
+// TestCodegenNameOnlyWhereItIsUsed checks --name is refused in the modes that
+// would otherwise accept the flag and ignore it.
+func TestCodegenNameOnlyWhereItIsUsed(t *testing.T) {
+	// No t.Parallel: runWithoutDatabase changes the process environment.
+
+	for _, lang := range []string{"ts", "typescript", "py", "md", "examples"} {
+		t.Run("refused for "+lang, func(t *testing.T) {
+			run := runWithoutDatabase(t, "codegen", testContractID, "--lang", lang, "--name", "acme")
+			require.Error(t, run.err)
+			assert.Contains(t, run.err.Error(), "--name applies only to --package or --lang go")
+			assert.Zero(t, run.rpc.accepted.Load(),
+				"the flag is refused before anything is contacted")
+		})
+	}
+
+	t.Run("kept for go", func(t *testing.T) {
+		run := runWithoutDatabase(t, "codegen", testContractID, "--lang", "go", "--name", "acme")
+		require.Error(t, run.err)
+		assert.Contains(t, run.err.Error(), "DATABASE_URL")
+	})
+
+	t.Run("kept for a package", func(t *testing.T) {
+		run := runWithoutDatabase(t, "codegen", testContractID,
+			"--package", "--name", "@acme/example")
+		require.Error(t, run.err)
+		assert.Contains(t, run.err.Error(), "DATABASE_URL")
+	})
+}

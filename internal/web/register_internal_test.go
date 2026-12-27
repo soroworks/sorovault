@@ -35,7 +35,7 @@ func TestRegisterStatus(t *testing.T) {
 		{"module too large", wasm.ErrModuleTooLarge, http.StatusUnprocessableEntity},
 		{"network mismatch", registry.ErrNetworkMismatch, http.StatusServiceUnavailable},
 		{"busy", fmt.Errorf("%w: 4 already running", registry.ErrBusy), http.StatusServiceUnavailable},
-		{"invalid contract id", errors.New(`"nope" is not a valid contract address`), http.StatusBadRequest},
+		{"invalid contract id", fmt.Errorf(`"nope" %w`, stellar.ErrInvalidContractID), http.StatusBadRequest},
 		{"unknown", errors.New("connection refused"), http.StatusInternalServerError},
 	}
 

@@ -194,6 +194,19 @@ func (g *pyGen) writeHead(src Source) {
 			fmt.Fprintf(w, "# Built with soroban-sdk %s\n", oneLine(v))
 		}
 	}
+	if d := src.Deprecation; d != nil {
+		fmt.Fprintf(w, "#\n# @deprecated since %s\n", d.Since)
+		var line []string
+		if d.Note != "" {
+			line = append(line, oneLine(d.Note))
+		}
+		if d.Successor != "" {
+			line = append(line, "Use contract "+d.Successor+" instead.")
+		}
+		if len(line) > 0 {
+			fmt.Fprintf(w, "# %s\n", strings.Join(line, " "))
+		}
+	}
 	w.WriteString(`"""Typed Python client for the contract's functions.
 
 Builds on stellar-sdk: every method encodes its arguments as SCVal and

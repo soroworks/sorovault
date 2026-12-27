@@ -168,7 +168,7 @@ func isInstanceOf(data xdr.LedgerEntryData, contract xdr.ContractId) bool {
 func contractIDBytes(contractID string) (xdr.ContractId, error) {
 	raw, err := strkey.Decode(strkey.VersionByteContract, contractID)
 	if err != nil || len(raw) != 32 {
-		return xdr.ContractId{}, fmt.Errorf("stellar: %q is not a contract address", contractID)
+		return xdr.ContractId{}, fmt.Errorf("stellar: %q %w", contractID, ErrInvalidContractID)
 	}
 	return xdr.ContractId(*(*[32]byte)(raw)), nil
 }

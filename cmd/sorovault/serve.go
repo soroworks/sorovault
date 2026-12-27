@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/soroworks/sorovault/internal/api"
+	"github.com/soroworks/sorovault/internal/attest"
 	"github.com/soroworks/sorovault/internal/config"
 	"github.com/soroworks/sorovault/internal/refresher"
 	"github.com/soroworks/sorovault/internal/registry"
@@ -300,8 +301,14 @@ func corsMiddleware(origins []string) func(http.Handler) http.Handler {
 			"If-None-Match",
 			"Last-Event-ID",
 		},
-		ExposedHeaders: []string{"Retry-After"},
-		MaxAge:         int((5 * time.Minute).Seconds()),
+		ExposedHeaders: []string{
+			"Retry-After",
+			"ETag",
+			attest.SignatureHeader,
+			attest.KeyIDHeader,
+			"X-Request-Id",
+		},
+		MaxAge: int((5 * time.Minute).Seconds()),
 	})
 }
 

@@ -267,19 +267,27 @@ func TestPollEventsWithoutASource(t *testing.T) {
 // in-flight poll, which keeps failures and upgrades from overlapping.
 type failingFollower struct {
 	stellar.UpdateFollower
-	mu      sync.Mutex
-	failing bool
-	calls   int
+	mu        sync.Mutex
+	failing   bool
+	calls     int
+	successes int
 }
 
 func (f *failingFollower) ExecutableUpdates(ctx context.Context, from stellar.UpdatePosition, limit int) (*stellar.UpdatePage, error) {
+	// Hold the lock across the call so setFailing waits for an in-flight
+	// poll. Otherwise that poll could run after setFailing and still read
+	// an upgrade committed after the source was meant to be failing.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.failing {
 		return nil, errors.New("rpc down")
 	}
-	return f.UpdateFollower.ExecutableUpdates(ctx, from, limit)
+	page, err := f.UpdateFollower.ExecutableUpdates(ctx, from, limit)
+	if err == nil {
+		f.successes++
+	}
+	return page, err
 }
 
 func (f *failingFollower) setFailing(v bool) {

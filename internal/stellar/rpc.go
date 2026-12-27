@@ -253,7 +253,7 @@ func instanceLedgerKey(contractID string) (xdr.LedgerKey, error) {
 
 	raw, err := strkey.Decode(strkey.VersionByteContract, contractID)
 	if err != nil {
-		return key, fmt.Errorf("stellar: %q is not a contract address: %w", contractID, err)
+		return key, fmt.Errorf("stellar: %q %w: %w", contractID, ErrInvalidContractID, err)
 	}
 	if len(raw) != 32 {
 		return key, fmt.Errorf("stellar: contract address %q decoded to %d bytes, want 32", contractID, len(raw))
@@ -289,9 +289,12 @@ func unmarshalBase64(encoded string, v any) error {
 
 // ValidateContractID reports whether s is a well-formed contract address.
 // The CLI and API use it to reject bad input before spending a round trip.
+//
+// The error wraps ErrInvalidContractID, so callers that map it to a status
+// code match it with errors.Is rather than reading the message text.
 func ValidateContractID(s string) error {
 	if _, err := strkey.Decode(strkey.VersionByteContract, s); err != nil {
-		return fmt.Errorf("%q is not a valid contract address: %w", s, err)
+		return fmt.Errorf("%q %w: %w", s, ErrInvalidContractID, err)
 	}
 	return nil
 }

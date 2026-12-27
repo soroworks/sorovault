@@ -363,9 +363,10 @@ func registerStatus(err error) (int, string) {
 }
 
 // isBadContractID reports whether err came from strkey rejecting an address.
+// The stellar package wraps ErrInvalidContractID, so a reworded message does
+// not change the form's status code.
 func isBadContractID(err error) bool {
-	return strings.Contains(err.Error(), "is not a valid contract address") ||
-		strings.Contains(err.Error(), "is not a contract address")
+	return errors.Is(err, stellar.ErrInvalidContractID)
 }
 
 // retryAfter renders a wait as the whole seconds a Retry-After header asks

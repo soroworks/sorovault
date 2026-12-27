@@ -129,10 +129,15 @@ func writeSSEUpgrade(w http.ResponseWriter, flusher http.Flusher, u store.Upgrad
 	return true
 }
 
+// maxReplayUpgrades bounds how far back missedUpgrades will look for a
+// client's Last-Event-ID. Without a bound, any client can make the server page
+// through the entire upgrade history by sending an unknown ID.
+const maxReplayUpgrades = store.MaxLimit
+
 // missedUpgrades walks the upgrade feed (which is ordered newest first) until
 // it finds lastEventID, and returns the upgrades that happened after it in
-// chronological order (oldest first). If lastEventID is not found in the feed,
-// no historical events are replayed.
+// chronological order (oldest first). If lastEventID is not found within the
+// replay window, no historical events are replayed.
 func (s *Server) missedUpgrades(ctx context.Context, network, lastEventID string) ([]store.Upgrade, error) {
 	var newer []store.Upgrade
 	filter := store.UpgradeFilter{Network: network, Limit: store.MaxLimit}
@@ -148,10 +153,13 @@ func (s *Server) missedUpgrades(ctx context.Context, network, lastEventID string
 				}
 				return newer, nil
 			}
+			if len(newer) >= maxReplayUpgrades {
+				return nil, nil
+			}
 			newer = append(newer, u)
 		}
 		filter.Offset += len(page.Upgrades)
-		if len(page.Upgrades) == 0 || filter.Offset >= page.Total {
+		if len(newer) >= maxReplayUpgrades || len(page.Upgrades) == 0 || filter.Offset >= page.Total {
 			return nil, nil
 		}
 	}

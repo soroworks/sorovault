@@ -19,10 +19,11 @@ type RateLimitOptions struct {
 	// Burst is how many may arrive at once before the sustained rate
 	// applies.
 	Burst int
-	// TrustXForwardedFor makes the first X-Forwarded-For address the client
-	// key. It must only be enabled behind a proxy the operator controls:
-	// otherwise a caller can pick a new address on every request and never
-	// hit the limit.
+	// TrustXForwardedFor makes the right-most X-Forwarded-For address the
+	// client key: the one the trusted proxy added from the TCP connection,
+	// which the caller cannot forge. It must only be enabled behind a proxy
+	// the operator controls; the address must parse as an IP or it is
+	// ignored and the connection's remote address is used instead.
 	TrustXForwardedFor bool
 }
 
@@ -145,12 +146,16 @@ func (l *clientLimiter) evictLocked(now time.Time) {
 }
 
 // clientKey identifies the caller. X-Forwarded-For is only consulted when
-// the operator has said a trusted proxy sets it.
+// the operator has said a trusted proxy sets it. The right-most entry is the
+// one the proxy added from the TCP connection, so it is the only part the
+// caller cannot forge; it must parse as an IP or it is ignored.
 func (l *clientLimiter) clientKey(r *http.Request) string {
 	if l.trust {
 		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			if first := strings.TrimSpace(strings.Split(forwarded, ",")[0]); first != "" {
-				return first
+			parts := strings.Split(forwarded, ",")
+			last := strings.TrimSpace(parts[len(parts)-1])
+			if last != "" && net.ParseIP(last) != nil {
+				return last
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -96,6 +97,28 @@ func (f *fixture) refresher(t *testing.T) *refresher.Refresher {
 		Interval: interval,
 		Logger:   f.log,
 		Now:      f.clock.Now,
+		Wait: func(ctx context.Context, d time.Duration) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			f.clock.Advance(d)
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	return r
+}
+
+// refresherWithSubscriptionClient builds a refresher whose subscription
+// deliveries use client. Tests that use loopback httptest servers need it
+// because the default delivery client blocks private destinations.
+func (f *fixture) refresherWithSubscriptionClient(t *testing.T, client *http.Client) *refresher.Refresher {
+	t.Helper()
+	r, err := refresher.New(f.reg, refresher.Options{
+		Interval:           interval,
+		Logger:             f.log,
+		Now:                f.clock.Now,
+		SubscriptionClient: client,
 		Wait: func(ctx context.Context, d time.Duration) error {
 			if err := ctx.Err(); err != nil {
 				return err

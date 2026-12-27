@@ -66,6 +66,11 @@ func TestSubscribeRejectsBadRequests(t *testing.T) {
 		"bad contract":     `{"contract_ids":["not-a-contract"],"url":"https://hooks.example.test"}`,
 		"relative url":     `{"contract_ids":["` + idA + `"],"url":"/hook"}`,
 		"non-http url":     `{"contract_ids":["` + idA + `"],"url":"file:///etc/passwd"}`,
+		"loopback url":     `{"contract_ids":["` + idA + `"],"url":"http://127.0.0.1:8080/hook"}`,
+		"localhost url":    `{"contract_ids":["` + idA + `"],"url":"http://localhost:8080/hook"}`,
+		"private url":      `{"contract_ids":["` + idA + `"],"url":"http://10.0.0.5/hook"}`,
+		"link-local url":   `{"contract_ids":["` + idA + `"],"url":"http://169.254.169.254/latest/meta-data"}`,
+		"ipv6 loopback":    `{"contract_ids":["` + idA + `"],"url":"http://[::1]/hook"}`,
 		"unknown property": `{"contract_ids":["` + idA + `"],"url":"https://hooks.example.test","extra":1}`,
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -51,6 +52,10 @@ type Options struct {
 	// nil, New creates a default broker so Refresher.Broker is always
 	// usable.
 	Broker *Broker
+	// SubscriptionClient overrides the HTTP client used to deliver
+	// subscription webhooks. Tests use it; production code leaves it alone
+	// so deliveries go through the private-address guard.
+	SubscriptionClient *http.Client
 	// Logger receives one line per sweep and one per failure. Defaults to
 	// slog.Default.
 	Logger *slog.Logger
@@ -84,14 +89,15 @@ type SweepObserver interface {
 
 // Refresher runs periodic sweeps over the registry.
 type Refresher struct {
-	reg      Registry
-	interval time.Duration
-	timeout  time.Duration
-	notifier Notifier
-	broker   *Broker
-	log      *slog.Logger
-	now      func() time.Time
-	wait     func(context.Context, time.Duration) error
+	reg                Registry
+	interval           time.Duration
+	timeout            time.Duration
+	notifier           Notifier
+	broker             *Broker
+	subscriptionClient *http.Client
+	log                *slog.Logger
+	now                func() time.Time
+	wait               func(context.Context, time.Duration) error
 
 	events         stellar.UpdateFollower
 	eventsInterval time.Duration
@@ -129,17 +135,18 @@ func New(reg Registry, opts Options) (*Refresher, error) {
 		broker = NewBroker(BrokerOptions{})
 	}
 	return &Refresher{
-		events:         opts.Events,
-		eventsInterval: eventsInterval,
-		reg:            reg,
-		interval:       opts.Interval,
-		timeout:        opts.Timeout,
-		notifier:       opts.Notifier,
-		broker:         broker,
-		log:            log,
-		now:            now,
-		wait:           wait,
-		observer:       opts.Observer,
+		events:             opts.Events,
+		eventsInterval:     eventsInterval,
+		reg:                reg,
+		interval:           opts.Interval,
+		timeout:            opts.Timeout,
+		notifier:           opts.Notifier,
+		broker:             broker,
+		subscriptionClient: opts.SubscriptionClient,
+		log:                log,
+		now:                now,
+		wait:               wait,
+		observer:           opts.Observer,
 	}, nil
 }
 
@@ -435,10 +442,16 @@ func (r *Refresher) notify(ctx context.Context, network string, result *registry
 	}
 }
 
+// subscriptionDeliveryWorkers bounds how many subscription webhooks one
+// upgrade is delivered to at the same time. A slow receiver therefore costs a
+// worker, not the whole sweep.
+const subscriptionDeliveryWorkers = 8
+
 // notifySubscribers delivers a change to every active subscription on the
 // change's network that covers the contract, signed with the subscription's
-// secret. A failed delivery is logged like the global webhook's: the sweep
-// does not wait on a receiver.
+// secret. Deliveries run through a bounded worker pool so one slow receiver
+// does not serialize the rest; a failed delivery is logged like the global
+// webhook's.
 func (r *Refresher) notifySubscribers(ctx context.Context, change Change) {
 	db := r.reg.Store()
 	items, err := db.ListSubscriptions(ctx)
@@ -446,6 +459,8 @@ func (r *Refresher) notifySubscribers(ctx context.Context, change Change) {
 		r.log.WarnContext(ctx, "listing webhook subscriptions failed")
 		return
 	}
+
+	var subs []*store.Subscription
 	for _, item := range items {
 		if !item.Active || item.Network != change.Network {
 			continue
@@ -458,20 +473,44 @@ func (r *Refresher) notifySubscribers(ctx context.Context, change Change) {
 		if !slices.Contains(sub.ContractIDs, change.ContractID) {
 			continue
 		}
-		if err := deliverWebhook(ctx, sub.URL, sub.ID, change, r.now, r.log, nil, 0); err != nil {
-			if errors.Is(err, errWebhookGone) {
-				if markErr := db.MarkSubscriptionInactive(ctx, sub.ID); markErr != nil {
-					r.log.WarnContext(ctx, "marking webhook subscription inactive failed",
-						"contract_id", change.ContractID)
-				} else {
-					r.log.InfoContext(ctx, "webhook subscription marked inactive",
-						"contract_id", change.ContractID)
-				}
-				continue
-			}
-			r.log.WarnContext(ctx, "subscription webhook failed")
-		}
+		subs = append(subs, sub)
 	}
+	if len(subs) == 0 {
+		return
+	}
+
+	jobs := make(chan *store.Subscription, len(subs))
+	for _, sub := range subs {
+		jobs <- sub
+	}
+	close(jobs)
+
+	workers := min(subscriptionDeliveryWorkers, len(subs))
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for sub := range jobs {
+				err := deliverWebhook(ctx, sub.URL, sub.ID, change, r.now, r.log, r.subscriptionClient, 0)
+				if err == nil {
+					continue
+				}
+				if errors.Is(err, errWebhookGone) {
+					if markErr := db.MarkSubscriptionInactive(ctx, sub.ID); markErr != nil {
+						r.log.WarnContext(ctx, "marking webhook subscription inactive failed",
+							"contract_id", change.ContractID)
+					} else {
+						r.log.InfoContext(ctx, "webhook subscription marked inactive",
+							"contract_id", change.ContractID)
+					}
+					continue
+				}
+				r.log.WarnContext(ctx, "subscription webhook failed")
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func waitContext(ctx context.Context, delay time.Duration) error {

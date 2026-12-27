@@ -260,16 +260,8 @@ without contacting RPC.`,
 					return writeJSON(cmd.OutOrStdout(), snapshot)
 				}
 
-				file, err := os.Create(path) //nolint:gosec // the path is the operator's --output argument
-				if err != nil {
-					return fmt.Errorf("creating %s: %w", path, err)
-				}
-				if err := writeJSON(file, snapshot); err != nil {
-					_ = file.Close()
-					return fmt.Errorf("writing %s: %w", path, err)
-				}
-				if err := file.Close(); err != nil {
-					return fmt.Errorf("writing %s: %w", path, err)
+				if err := writeFileAtomic(path, snapshot); err != nil {
+					return err
 				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (%d contract(s))\n", path, len(snapshot.Contracts))
 				return nil
@@ -279,6 +271,34 @@ without contacting RPC.`,
 
 	cmd.Flags().StringVarP(&output, "output", "o", "", "write to this file instead of stdout")
 	return cmd
+}
+
+// writeFileAtomic writes the JSON document to a temporary file in the same
+// directory as path, then renames it into place. A failed write leaves any
+// existing file at path untouched instead of truncating it.
+func writeFileAtomic(path string, v any) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", path, err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) }
+
+	if err := writeJSON(tmp, v); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		cleanup()
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
 }
 
 func newImportCmd() *cobra.Command {
@@ -481,13 +501,15 @@ its hash is known to differ.`,
 
 func newListCmd() *cobra.Command {
 	var (
-		query     string
-		network   string
-		functions []string
-		types     []string
-		limit     int
-		offset    int
-		asJSON    bool
+		query      string
+		network    string
+		functions  []string
+		types      []string
+		tags       []string
+		implements []string
+		limit      int
+		offset     int
+		asJSON     bool
 	)
 
 	cmd := &cobra.Command{
@@ -497,12 +519,14 @@ func newListCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(cmd.Context(), func(ctx context.Context, a *app) error {
 				filter := store.ListFilter{
-					Query:     query,
-					Network:   network,
-					Functions: functions,
-					Types:     types,
-					Limit:     limit,
-					Offset:    offset,
+					Query:      query,
+					Network:    network,
+					Functions:  functions,
+					Types:      types,
+					Implements: implements,
+					Tags:       tags,
+					Limit:      limit,
+					Offset:     offset,
 				}
 
 				page, err := a.registry.Store().ListContracts(ctx, filter)
@@ -515,7 +539,16 @@ func newListCmd() *cobra.Command {
 				}
 
 				if len(page.Contracts) == 0 {
-					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "no contracts registered")
+					filtered := cmd.Flags().Changed("query") || cmd.Flags().Changed("network") ||
+						cmd.Flags().Changed("function") || cmd.Flags().Changed("type") ||
+						cmd.Flags().Changed("tag") || cmd.Flags().Changed("implements") ||
+						query != "" || network != "" || len(functions) > 0 || len(types) > 0 ||
+						len(tags) > 0 || len(implements) > 0 || offset != 0
+					if filtered {
+						_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "no contracts match")
+					} else {
+						_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "no contracts registered")
+					}
 					return nil
 				}
 
@@ -548,6 +581,8 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&network, "network", "", "restrict to one network")
 	cmd.Flags().StringArrayVar(&functions, "function", nil, "only contracts with a function of exactly this name (repeatable)")
 	cmd.Flags().StringArrayVar(&types, "type", nil, "only contracts with a user-defined type of exactly this name (repeatable)")
+	cmd.Flags().StringArrayVar(&tags, "tag", nil, "only contracts carrying every listed tag (repeatable)")
+	cmd.Flags().StringArrayVar(&implements, "implements", nil, "only contracts implementing every listed standard ID (repeatable)")
 	cmd.Flags().IntVar(&limit, "limit", store.DefaultLimit, "maximum rows to return")
 	cmd.Flags().IntVar(&offset, "offset", 0, "rows to skip")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit results as JSON")
@@ -698,6 +733,9 @@ that pins @stellar/stellar-sdk and buffer as peer dependencies, a tsconfig.json
 and a README, ready to publish or install from a tarball.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// The language names are matched case-insensitively, so --lang TS
+			// means the same as --lang ts.
+			lang = strings.ToLower(strings.TrimSpace(lang))
 			if lang != "ts" && lang != "typescript" && lang != "md" && lang != "markdown" &&
 				lang != "examples" && lang != "go" && lang != "golang" && lang != "py" && lang != "python" {
 				return fmt.Errorf("unsupported --lang %q (supported: ts, go, py, md, examples)", lang)
@@ -715,6 +753,12 @@ and a README, ready to publish or install from a tarball.`,
 				}
 			} else if pkgVersion != "" {
 				return fmt.Errorf("--package-version only applies to --package")
+			}
+			// Only --package and --lang go read --name; every other mode
+			// would write a client that never uses it, so say so instead of
+			// accepting the flag and dropping it.
+			if !asPackage && lang != "go" && lang != "golang" && strings.TrimSpace(packageName) != "" {
+				return fmt.Errorf("--name applies only to --package or --lang go, not --lang %s", lang)
 			}
 			if withZod && lang != "ts" && lang != "typescript" {
 				return fmt.Errorf("--zod generates TypeScript schemas, so it needs --lang ts")
@@ -810,7 +854,7 @@ and a README, ready to publish or install from a tarball.`,
 	cmd.Flags().BoolVar(&withZod, "zod", false, "append Zod schemas to the TypeScript output (ts only)")
 	cmd.Flags().StringVarP(&output, "output", "o", "", "write to this file, or this directory with --package")
 	cmd.Flags().BoolVar(&asPackage, "package", false, "write a complete npm package instead of one file")
-	cmd.Flags().StringVar(&packageName, "name", "", "npm package name for --package (@scope/name), or Go package name for --lang go")
+	cmd.Flags().StringVar(&packageName, "name", "", "npm package name for --package (@scope/name), or Go package name for --lang go (only those modes use it)")
 	cmd.Flags().StringVar(&pkgVersion, "package-version", "", "version for --package (default: derived from the WASM hash)")
 	registerContractIDCompletion(cmd)
 	registerNetworkCompletion(cmd)

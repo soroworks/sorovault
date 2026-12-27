@@ -110,7 +110,7 @@ func effectiveRows(cfg *config.Config) []effectiveRow {
 		{"REFRESH_WEBHOOK_URL", cfg.RefreshWebhookURL},
 		{"REFRESH_WEBHOOK_SECRET", secret},
 		{"CORS_ORIGINS", strings.Join(cfg.CORSOrigins, ",")},
-		{"RATE_LIMIT_PER_MINUTE", fmt.Sprintf("%d", cfg.RateLimitPerMinute)},
+		{"RATE_LIMIT_PER_MINUTE", optionalNumber(cfg.RateLimitPerMinute, "0 (off)")},
 		{"RATE_LIMIT_BURST", fmt.Sprintf("%d", cfg.RateLimitBurst)},
 		{"TRUST_X_FORWARDED_FOR", boolText(cfg.TrustXForwardedFor)},
 		{"READ_ONLY", boolText(cfg.ReadOnly)},
