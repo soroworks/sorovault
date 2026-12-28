@@ -200,8 +200,13 @@ func (s *Server) write(h http.HandlerFunc) http.HandlerFunc {
 // "unauthorized", which carries the presented secret nowhere.
 func (s *Server) requireBearer(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		scheme, token, ok := strings.Cut(auth, " ")
+		authorization := r.Header.Values("Authorization")
+		if len(authorization) == 0 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="sorovault"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		scheme, token, ok := strings.Cut(authorization[0], " ")
 		if !ok || !strings.EqualFold(scheme, "Bearer") {
 			writeError(w, http.StatusBadRequest,
 				"Authorization header must be Bearer authentication")
@@ -1679,6 +1684,9 @@ func (s *Server) batchRegisterContracts(w http.ResponseWriter, r *http.Request) 
 	if len(req.ContractIDs) > MaxBatchContracts {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
 			"at most %d contract IDs per batch, got %d", MaxBatchContracts, len(req.ContractIDs)))
+		return
+	}
+	if !s.rateLimitRequest(w, r, len(req.ContractIDs)) {
 		return
 	}
 

@@ -11,12 +11,13 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// RateLimitOptions configures the per-client limit on registrations and
-// refreshes. Zero values disable the limit.
+// RateLimitOptions configures the per-client limit on expensive API calls.
+// Batch registration consumes one token per contract ID. Zero values disable
+// the limit.
 type RateLimitOptions struct {
-	// PerMinute is how many requests one client may make per minute.
+	// PerMinute is how many request tokens one client may use per minute.
 	PerMinute int
-	// Burst is how many may arrive at once before the sustained rate
+	// Burst is how many tokens may be used at once before the sustained rate
 	// applies.
 	Burst int
 	// TrustXForwardedFor makes the right-most X-Forwarded-For address the
@@ -27,8 +28,9 @@ type RateLimitOptions struct {
 	TrustXForwardedFor bool
 }
 
-// SetRateLimit enables per-client limiting on the two expensive write
-// routes. It must be called before Routes.
+// SetRateLimit enables per-client limiting on expensive API calls. Batch
+// registration consumes one token per contract ID. It must be called before
+// Routes.
 func (s *Server) SetRateLimit(opts RateLimitOptions) {
 	if opts.PerMinute <= 0 {
 		s.rateLimit = nil
@@ -44,21 +46,34 @@ func (s *Server) SetRateLimit(opts RateLimitOptions) {
 // rateLimited wraps a handler with the client limit, when one is configured.
 func (s *Server) rateLimited(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.rateLimit == nil {
+		if s.rateLimitRequest(w, r, 1) {
 			next(w, r)
-			return
 		}
-
-		wait, ok := s.rateLimit.allow(r)
-		if ok {
-			next(w, r)
-			return
-		}
-
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(wait)))
-		writeError(w, http.StatusTooManyRequests,
-			"rate limit exceeded; try again in "+strconv.Itoa(retryAfterSeconds(wait))+"s")
 	}
+}
+
+// rateLimitRequest charges cost tokens for a request. A cost larger than the
+// configured burst can never fit in the bucket, so it is rejected explicitly.
+func (s *Server) rateLimitRequest(w http.ResponseWriter, r *http.Request, cost int) bool {
+	if s.rateLimit == nil {
+		return true
+	}
+	if cost > s.rateLimit.burst {
+		writeError(w, http.StatusTooManyRequests,
+			"request exceeds the rate-limit burst; reduce batch size or increase RATE_LIMIT_BURST")
+		return false
+	}
+
+	wait, ok := s.rateLimit.allowN(r, cost)
+	if ok {
+		return true
+	}
+
+	retryAfter := retryAfterSeconds(wait)
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	writeError(w, http.StatusTooManyRequests,
+		"rate limit exceeded; try again in "+strconv.Itoa(retryAfter)+"s")
+	return false
 }
 
 // clientLimiter keeps one token bucket per client.
@@ -99,9 +114,13 @@ func newClientLimiter(limit rate.Limit, burst int, trust bool) *clientLimiter {
 	}
 }
 
-// allow consumes a token for the request's client, or returns how long the
-// client should wait before retrying.
-func (l *clientLimiter) allow(r *http.Request) (time.Duration, bool) {
+// allowN atomically consumes n tokens from the client's bucket, or returns
+// how long the client should wait before retrying.
+func (l *clientLimiter) allowN(r *http.Request, n int) (time.Duration, bool) {
+	if n < 1 || n > l.burst {
+		return 0, false
+	}
+
 	key := l.clientKey(r)
 
 	l.mu.Lock()
@@ -116,9 +135,13 @@ func (l *clientLimiter) allow(r *http.Request) (time.Duration, bool) {
 	limiter := entry.limiter
 	l.mu.Unlock()
 
-	reservation := limiter.Reserve()
-	if delay := reservation.Delay(); delay > 0 {
-		reservation.Cancel()
+	now = time.Now()
+	reservation := limiter.ReserveN(now, n)
+	if !reservation.OK() {
+		return 0, false
+	}
+	if delay := reservation.DelayFrom(now); delay > 0 {
+		reservation.CancelAt(now)
 		return delay, false
 	}
 	return 0, true

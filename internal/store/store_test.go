@@ -26,13 +26,13 @@ const TestDatabaseURLEnv = "TEST_DATABASE_URL"
 type factory func(t *testing.T) store.Store
 
 // TestStore runs one conformance suite against every implementation, so the
-// in-memory store used by other packages' tests cannot drift from the
-// Postgres one it stands in for.
+// in-memory and SQLite stores cannot drift from the Postgres implementation.
 func TestStore(t *testing.T) {
 	t.Parallel()
 
 	impls := map[string]factory{
 		"memory": func(t *testing.T) store.Store { return store.NewMemory() },
+		"sqlite": newSQLiteStore,
 	}
 	if url := os.Getenv(TestDatabaseURLEnv); url != "" {
 		impls["postgres"] = postgresFactory(t, url)

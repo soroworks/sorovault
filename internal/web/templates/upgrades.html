@@ -1,0 +1,57 @@
+{{define "upgrades.html"}}
+{{template "page_head" "Recent interface upgrades · SoroVault"}}
+
+<nav class="crumbs"><a href="/">← All contracts</a></nav>
+
+<h1>Recent interface upgrades</h1>
+<p class="lede">
+  Contracts whose stored interface changed, newest first. Select either
+  version hash to view that interface.
+</p>
+
+{{if .Total}}
+  <p class="count">{{.Total}} upgrade{{if ne .Total 1}}s{{end}}</p>
+  {{if .Upgrades}}
+  <table class="contracts">
+    <thead>
+      <tr>
+        <th>Contract</th>
+        <th>Previous WASM hash</th>
+        <th>New WASM hash</th>
+        <th>Observed</th>
+      </tr>
+    </thead>
+    <tbody>
+    {{range .Upgrades}}
+      <tr>
+        <td>
+          <a class="mono" href="/contracts/{{.ContractID}}?network={{urlquery .Network}}">{{.ContractID}}</a>
+          <div><span class="badge">{{.Network}}</span></div>
+        </td>
+        <td class="mono break">
+          <a href="/contracts/{{.ContractID}}?network={{urlquery .Network}}&amp;wasm_hash={{urlquery .OldWasmHash}}">{{.OldWasmHash}}</a>
+        </td>
+        <td class="mono break">
+          <a href="/contracts/{{.ContractID}}?network={{urlquery .Network}}&amp;wasm_hash={{urlquery .NewWasmHash}}">{{.NewWasmHash}}</a>
+        </td>
+        <td class="dim"><time datetime="{{.ObservedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.ObservedAt.UTC.Format "2006-01-02 15:04"}} UTC</time></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="empty"><p>No upgrades on this page.</p></div>
+  {{end}}
+  {{if gt .PageCount 1}}
+  <nav class="pagination" aria-label="Upgrade pages">
+    {{if gt .Page 1}}<a href="/upgrades?page={{dec .Page}}">Previous</a>{{end}}
+    <span>Page {{.Page}} of {{.PageCount}}</span>
+    {{if lt .Page .PageCount}}<a href="/upgrades?page={{inc .Page}}">Next</a>{{end}}
+  </nav>
+  {{end}}
+{{else}}
+  <div class="empty"><p>No interface upgrades have been recorded yet.</p></div>
+{{end}}
+
+{{template "page_foot"}}
+{{end}}
